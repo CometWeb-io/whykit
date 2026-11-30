@@ -75,6 +75,23 @@ class GlobTests(unittest.TestCase):
 
 
 class UnifiedDiffTests(unittest.TestCase):
+    def test_imported_git_rename_decodes_quoted_paths_on_both_sides(self) -> None:
+        from whykit.affected import parse_unified_diff
+        patch = r'''diff --git "a/src/\303\237 \"old\".py" "b/lib/\303\237 \"new\".py"
+similarity index 80%
+rename from "src/\303\237 \"old\".py"
+rename to "lib/\303\237 \"new\".py"
+--- "a/src/\303\237 \"old\".py"
++++ "b/lib/\303\237 \"new\".py"
+@@ -1 +1 @@
+-old_fee()
++new_fee()
+'''
+        self.assertEqual(parse_unified_diff(patch), ({
+            'src/ß "old".py': ["old_fee()"],
+            'lib/ß "new".py': ["new_fee()"],
+        }, False))
+
     def test_metadata_only_path_with_spaces_and_a_literal_b_directory(self) -> None:
         from whykit.affected import parse_unified_diff
         name = "nested b/path with spaces"
@@ -285,7 +302,7 @@ class AffectedGitPatchTests(unittest.TestCase):
         return expected
 
     def test_pure_rename_retains_scope_without_turning_unchanged_lines_into_edits(self) -> None:
-        old, new = 'src/payments/ß "fee".py', "lib/fee module.py"
+        old, new = "src/payments/ß fee.py", "lib/ß fee module.py"
         self.write(old, "use(unchanged_provider)\n")
         self.commit("begin")
         (self.repo / "lib").mkdir()
@@ -296,7 +313,7 @@ class AffectedGitPatchTests(unittest.TestCase):
         self.assertEqual(report["decisions"][0]["problems"], ["retired_evidence"])
 
     def test_edited_rename_attributes_only_changed_lines_to_their_own_side(self) -> None:
-        old, new = "src/payments/old fee.py", 'lib/ß "new" fee.py'
+        old, new = "src/payments/ß old fee.py", "lib/ß new fee.py"
         common = "use(unchanged_provider)\n" + "".join(f"value_{i} = {i}\n" for i in range(16))
         self.write(old, common + "use(legacy_provider)\n")
         self.commit("begin")
