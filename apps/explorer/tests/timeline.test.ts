@@ -41,6 +41,20 @@ test("a successor is found from `supersedes` when supersededBy is missing", () =
   assert.equal(old!.end, Date.UTC(2026, 1, 1));
 });
 
+test("a proposal in an older index does not close the predecessor's period in force", () => {
+  const [existing, proposal] = [
+    row("D-001", "2026-01-01", { supersededBy: "D-002" }),
+    row("D-002", "2026-02-01", { supersedes: "D-001", status: "proposed" }),
+  ] as const;
+  const [open] = decisionTimeline([existing, proposal], () => undefined);
+  assert.equal(open!.end, null);
+  assert.equal(open!.superseded, false);
+  assert.equal(open!.successor, undefined);
+  const [closed] = decisionTimeline([existing, { ...proposal, status: "accepted" }], () => undefined);
+  assert.equal(closed!.superseded, true);
+  assert.equal(closed!.successor?.id, proposal.id);
+});
+
 test("filters combine status, owner and tag", () => {
   assert.deepEqual(filterTimeline(entries, { tag: "pricing" }).map(e => e.row.id), ["D-001", "D-002"]);
   assert.deepEqual(filterTimeline(entries, { tag: "pricing", owner: "Sales" }).map(e => e.row.id), ["D-002"]);

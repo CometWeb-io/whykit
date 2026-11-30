@@ -1082,8 +1082,8 @@ def cmd_affected(args: argparse.Namespace) -> int:
     from .agent_preflight import PreflightInputError
 
     json_mode = bool(args.json)
-    if sum(bool(value) for value in (args.files, args.base, args.diff_file)) > 1:
-        return emit_error("usage", "use one of --files, --base and --diff-file", json_mode=json_mode)
+    if sum(bool(value) for value in (args.files, args.base, args.compare_to, args.diff_file)) > 1:
+        return emit_error("usage", "use one of --files, --base, --compare-to and --diff-file", json_mode=json_mode)
     if args.adr and args.root:
         return emit_error("usage", "--adr and --root cannot be used together", json_mode=json_mode)
     vault = None if args.adr else _resolve_vault(args.root)
@@ -1103,15 +1103,15 @@ def cmd_affected(args: argparse.Namespace) -> int:
         diff: dict[str, list[str]] | None = None
         truncated = False
         if args.diff_file:
-            from .affected import diff_paths, parse_unified_diff
+            from .affected import parse_unified_diff
             raw = sys.stdin.read() if args.diff_file == "-" else Path(args.diff_file).read_text(encoding="utf-8", errors="replace")
             diff, truncated = parse_unified_diff(raw)
-            paths, source = diff_paths(diff, raw), {"kind": "diff", "base": None}
+            paths, source = sorted(diff), {"kind": "diff", "base": None}
         else:
-            paths, source = changed_files(repo, files=args.files, base=args.base)
+            paths, source = changed_files(repo, files=args.files, base=args.base, compare_to=args.compare_to)
         if source["kind"] == "git":
             from .affected import changed_lines
-            diff, truncated = changed_lines(repo, str(source["base"]), paths)
+            diff, truncated = changed_lines(repo, str(source.get("merge_base") or source["base"]), paths)
         if args.adr:
             from .affected import build_affected_adr
             adr_dir = Path(args.adr).expanduser()
@@ -2214,7 +2214,8 @@ def build_parser() -> argparse.ArgumentParser:
     affected.add_argument("--adr", metavar="DIR", help="read a folder of plain ADRs (MADR, Nygard) instead of a vault; no migration needed")
     affected.add_argument("--files", nargs="+", metavar="PATH", help="files you plan to change, relative to --repo (instead of asking Git)")
     affected.add_argument("--diff-file", metavar="PATH", help="a unified diff of a planned change (- for stdin): its files, plus its lines for watch_terms")
-    affected.add_argument("--base", help="Git ref to compare against, e.g. a pull request's base SHA (default: HEAD, plus untracked files)")
+    affected.add_argument("--base", metavar="REF", help="review changes since the common ancestor of REF and HEAD, including working tree changes")
+    affected.add_argument("--compare-to", metavar="REF", help="compare the working tree directly to REF (default without a ref: HEAD)")
     affected.add_argument("--max-sensitivity", choices=("public", "internal", "confidential", "restricted"),
                           help="report only decisions up to this sensitivity; count the rest")
     affected.add_argument("--format", choices=("text", "markdown"), default="text", help="text (default) or markdown for a pull request summary")

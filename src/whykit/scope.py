@@ -19,7 +19,6 @@ from collections import defaultdict
 from pathlib import Path
 
 from .affected import NOISE_FILES as NOISE, AffectedError, _git, declared_scope, glob_match
-from .lint import DECISION_ID_RE
 
 MAX_COMMITS = 200
 MAX_PATTERNS = 8
@@ -151,11 +150,11 @@ def suggest_scopes(root: Path, repo: Path, decision_ids: list[str] | None, *, in
     except ValueError:
         prefix = None
     vault = VaultIndex.load(root)
-    superseded = {str(note.front.get("supersedes") or "").strip() for note in vault.notes}
+    superseded = vault.effective_successors()
     live: dict[str, dict] = {}
     for note in vault.notes:
-        did = str(note.front.get("decision_id") or "").strip()
-        if (not DECISION_ID_RE.fullmatch(did) or note.front.get("type") != "decision"
+        did = vault.record_decision_id(note)
+        if (did is None or note.front.get("type") != "decision"
                 or str(note.front.get("status") or "") not in {"approved", "draft", "in_review"}
                 or did in superseded):
             continue
@@ -303,12 +302,12 @@ def check_scopes(root: Path, repo: Path, *, term_scan_limit: int = 20_000) -> di
         if not (prefix and prefix != "." and (path == prefix or path.startswith(prefix + "/")))
     ]
     vault = VaultIndex.load(root)
-    superseded = {str(note.front.get("supersedes") or "").strip() for note in vault.notes}
+    superseded = vault.effective_successors()
     decisions = []
     all_terms: set[str] = set()
     for note in vault.notes:
-        did = str(note.front.get("decision_id") or "").strip()
-        if (not DECISION_ID_RE.fullmatch(did) or note.front.get("type") != "decision"
+        did = vault.record_decision_id(note)
+        if (did is None or note.front.get("type") != "decision"
                 or str(note.front.get("status") or "") != "approved" or did in superseded):
             continue
         patterns, invalid = declared_scope(note.front)

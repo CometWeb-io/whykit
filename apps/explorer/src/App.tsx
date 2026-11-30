@@ -6,9 +6,10 @@ import {
   BookOpen, CheckCircle2, ChevronRight, FileText, GitBranch, HeartPulse, History, Hourglass,
   Menu, Network, Scale, Search, Shield, X, AlertTriangle, Copy, Terminal,
 } from "lucide-react";
-import { vault, docs, resolveDoc, linksFor, backlinksFor, canonicalDocs, searchDocs, evidenceFor, docsForEvidence, decisionChain, bodyOf, openCues, useBodies, findings as lintFindings, useFindings } from "./lib/vault.ts";
+import { vault, docs, resolveDoc, successorFor, linksFor, backlinksFor, canonicalDocs, searchDocs, evidenceFor, docsForEvidence, decisionChain, bodyOf, openCues, useBodies, findings as lintFindings, useFindings } from "./lib/vault.ts";
 import { createSlugger, inlineText, parseMarkdown, type MdBlock, type MdInline } from "./lib/markdown.ts";
 import { hrefFor, type Params, type Route, type View } from "./lib/route.ts";
+import { decisionTookEffect } from "./lib/timeline.ts";
 import { describeDue, reviewQueue } from "./lib/reviews.ts";
 import { currentRoute, go, setParams, useRoute } from "./nav.ts";
 import { countExposed, Empty, ExposureNotice, Metric, Sensitivity, ShowMore, StatusBadge, useIncremental } from "./ui.tsx";
@@ -143,7 +144,13 @@ function DecisionsPage() {
   const rows = [...vault.decisions].reverse();
   return <div className="page"><div className="eyebrow">Append-only history</div><h1>Decisions</h1><p className="lede">Material choices keep their original rationale. Reversals create new records instead of rewriting the past.</p>
     {rows.length ? <p><a className="text-button inline" href={hrefFor("timeline")}>See how long each decision stayed in force <ChevronRight size={15} aria-hidden="true"/></a></p> : null}
-    {rows.length ? <ol className="timeline">{rows.map(d => <li key={d.id}><button onClick={() => go("doc", d.recordId)}><div className="timeline-meta"><span className="mono decision-id">{d.id}</span><span>{d.date}</span><StatusBadge status={d.status}/></div><h2>{d.title}</h2><p>{d.owner}{d.supersedes ? ` · supersedes ${d.supersedes}` : ""}{d.supersededBy ? ` · superseded by ${d.supersededBy}` : ""}</p></button></li>)}</ol>
+    {rows.length ? <ol className="timeline">{rows.map(d => {
+      const successor = successorFor(d.id);
+      return <li key={d.id}><button onClick={() => go("doc", d.recordId)}>
+        <div className="timeline-meta"><span className="mono decision-id">{d.id}</span><span>{d.date}</span><StatusBadge status={d.status}/></div>
+        <h2>{d.title}</h2><p>{d.owner}{d.supersedes ? ` · ${decisionTookEffect(d) ? "supersedes" : "proposes replacing"} ${d.supersedes}` : ""}{successor ? ` · superseded by ${successor.id}` : ""}</p>
+      </button></li>;
+    })}</ol>
       : <Empty>The decision log is empty.</Empty>}
   </div>;
 }

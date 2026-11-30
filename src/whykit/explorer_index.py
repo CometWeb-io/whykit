@@ -386,7 +386,7 @@ def _build_explorer_index(root: Path, *, today: dt.date | None = None) -> tuple[
             "citations": citations,
             "tags": _as_list(note.front.get("tags")),
             "workstream": str(note.front.get("workstream") or top),
-            "decisionId": str(note.front.get("decision_id") or "") or None,
+            "decisionId": str(note.front.get("decision_id") or "") or index.record_decision_id(note),
             "supersedes": str(note.front.get("supersedes") or "") or None,
             "summary": _summary(body),
             "body": body.lstrip("\n"),
@@ -443,16 +443,12 @@ def _build_explorer_index(root: Path, *, today: dt.date | None = None) -> tuple[
             row["supersedes"] = doc.get("supersedes")
             if not row.get("recordId"):
                 row["recordId"] = doc["id"]
-    # The first row that supersedes an ID wins, as the old per-row scan did.
-    first_successor: dict[str, dict] = {}
-    for other in decisions:
-        predecessor = other.get("supersedes")
-        if predecessor is not None:
-            first_successor.setdefault(predecessor, other)
+    effective = index.effective_successors()
+    logged_ids = {row["id"] for row in decisions}
     for row in decisions:
-        newer = first_successor.get(row["id"])
-        if newer:
-            row["supersededBy"] = newer["id"]
+        successors = effective.get(row["id"], [])
+        if len(successors) == 1 and successors[0] in logged_ids:
+            row["supersededBy"] = successors[0]
 
     review_path = root / "00-context" / "review-log.md"
     reviews = []

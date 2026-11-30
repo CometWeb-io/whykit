@@ -110,6 +110,20 @@ test("decision chains walk back to the root and forward to the latest successor"
   assert.deepEqual(m.decisionChain("D-404"), []);
 });
 
+test("old indexes with a proposed successor keep the accepted decision current", () => {
+  const rows = [
+    decision("D-001", { supersededBy: "D-002" }),
+    decision("D-002", { status: "proposed", supersedes: "D-001" }),
+    decision("D-003", { status: "proposed", supersedes: "D-001" }),
+  ];
+  const pending = createVaultModel(index([], { decisions: rows }));
+  assert.deepEqual(pending.decisionChain("D-001").map(d => d.id), ["D-001"]);
+  assert.deepEqual(pending.decisionChain("D-002").map(d => d.id), ["D-002"]);
+  const accepted = createVaultModel(index([], { decisions: [...rows.slice(0, 2), { ...rows[2]!, status: "accepted" }] }));
+  assert.deepEqual(accepted.decisionChain("D-001").map(d => d.id), ["D-001", "D-003"]);
+  assert.deepEqual(accepted.decisionChain("D-003").map(d => d.id), ["D-001", "D-003"]);
+});
+
 test("decision chains stop at cycles and dangling references", () => {
   const m = createVaultModel(index([], { decisions: [
     decision("D-001", { supersedes: "D-002" }),

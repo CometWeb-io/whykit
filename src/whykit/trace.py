@@ -115,16 +115,13 @@ def build_trace(
         elif edge["type"] == "wikilink":
             links.setdefault(edge["from"], set()).add(edge["to"])
 
-    superseded_by: dict[str, list[str]] = {}
+    superseded_by = vault_index.effective_successors()
     decision_notes = []
     for note in vault_index.notes:
-        own = str(note.front.get("decision_id") or "").strip()
-        if not DECISION_ID_RE.fullmatch(own):
+        own = vault_index.record_decision_id(note)
+        if own is None:
             continue
         decision_notes.append((own, note))
-        replaced = str(note.front.get("supersedes") or "").strip()
-        if DECISION_ID_RE.fullmatch(replaced):
-            superseded_by.setdefault(replaced, []).append(own)
 
     decision_nodes = {strip_markdown_suffix(vault_index.relative(note.path)) for _, note in decision_notes}
     states: dict[str, dict] = {}

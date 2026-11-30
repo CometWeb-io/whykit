@@ -14,7 +14,7 @@ import { createVaultModel } from "./model.ts";
 // everything but the note bodies and the lint findings, which are separate
 // chunks loaded on demand.
 export const model = createVaultModel(raw as VaultIndex);
-export const { vault, docs, resolveDoc, linksFor, backlinksFor, canonicalDocs, searchDocs, evidenceFor, docsForEvidence, decisionChain, bodyOf, openCues } = model;
+export const { vault, docs, resolveDoc, successorFor, linksFor, backlinksFor, canonicalDocs, searchDocs, evidenceFor, docsForEvidence, decisionChain, bodyOf, openCues } = model;
 export const findings = (): readonly Finding[] | undefined => model.findings();
 
 export type ChunkState = "idle" | "loading" | "ready" | "failed";

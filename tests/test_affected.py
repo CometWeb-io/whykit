@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,6 +72,31 @@ class GlobTests(unittest.TestCase):
         self.assertEqual(valid, ["src/**"])
         self.assertEqual(invalid[0]["pattern"], "../x")
         self.assertEqual(declared_scope({}), ([], []))
+
+
+class UnifiedDiffTests(unittest.TestCase):
+    def test_metadata_only_path_with_spaces_and_a_literal_b_directory(self) -> None:
+        from whykit.affected import parse_unified_diff
+        name = "nested b/path with spaces"
+        patch = f"diff --git a/{name} b/{name}\nold mode 100644\nnew mode 100755\n"
+        self.assertEqual(parse_unified_diff(patch), ({name: []}, False))
+
+    def test_plain_unified_patch_keeps_later_paths_after_the_line_budget(self) -> None:
+        from whykit.affected import parse_unified_diff
+        patch = (
+            "--- a/old file.py\t2026-10-01\n+++ /dev/null\n@@ -1 +0,0 @@\n-1234567\n"
+            "--- /dev/null\n+++ b/new file.py\t2026-10-02\n@@ -0,0 +1 @@\n+abc\n"
+        )
+        with mock.patch("whykit.affected.MAX_DIFF_BYTES", 4):
+            self.assertEqual(parse_unified_diff(patch), ({"old file.py": [], "new file.py": []}, True))
+
+    def test_copy_with_edits_does_not_report_changes_to_the_source(self) -> None:
+        from whykit.affected import parse_unified_diff
+        patch = (
+            "diff --git a/source.py b/dest.py\nsimilarity index 90%\ncopy from source.py\ncopy to dest.py\n"
+            "--- a/source.py\n+++ b/dest.py\n@@ -1 +1 @@\n-old\n+new\n"
+        )
+        self.assertEqual(parse_unified_diff(patch), ({"dest.py": ["new"]}, False))
 
 
 class ScopeIsRoutingMetadataTests(unittest.TestCase):
@@ -206,6 +232,211 @@ class AffectedCommandTests(unittest.TestCase):
         self.assertEqual(report["decisions"][0]["matched_files"], ["src/payments/ledger.py", "src/payments/refunds.py"])
         code, out, _ = call("affected", "--root", str(self.vault), "--repo", str(self.repo), "--json", "--base", "no-such-ref")
         self.assertEqual((code, json.loads(out)["error"]["code"]), (2, "git_error"))
+
+
+@unittest.skipIf(shutil.which("git") is None, "git is required")
+class AffectedGitPatchTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name) / "shop"
+        self.vault = self.repo / "team decisions"
+        shutil.copytree(ROOT / "examples" / "payments", self.vault)
+        self.git("init", "-q", "-b", "main")
+        record = next((self.vault / "06-decisions").glob("d-003-*.md"))
+        record.write_text(record.read_text(encoding="utf-8").replace(
+            "tags: []", 'tags: []\nwatch_terms: ["legacy_provider", "new_provider", "unchanged_provider"]',
+        ), encoding="utf-8")
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(self.repo), "-c", "user.name=Test", "-c", "user.email=t@example.com",
+             "-c", "commit.gpgsign=false", *args], check=True, capture_output=True,
+        ).stdout.decode("utf-8")
+
+    def write(self, name: str, content: str) -> None:
+        target = self.repo / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+
+    def commit(self, msg: str) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-qm", msg)
+
+    def report(self, *extra: str) -> tuple[int, dict]:
+        code, out, _ = call("affected", "--root", str(self.vault), "--repo", str(self.repo),
+                            "--strict", "--json", "--today", "2026-11-12", *extra)
+        payload = json.loads(out)
+        if "error" not in payload:
+            self.assertEqual(validate(payload, SCHEMA), [], payload)
+        return code, payload
+
+    def assert_patch_parity(self) -> dict:
+        code, expected = self.report("--base", "HEAD")
+        patch = self.git("diff", "--find-renames", "HEAD", "--")
+        patch_file = self.repo.parent / "review.patch"
+        patch_file.write_text(patch, encoding="utf-8")
+        for value in (str(patch_file), "-"):
+            with self.subTest(diff_file=value), mock.patch("sys.stdin", io.StringIO(patch)):
+                observed_code, report = self.report("--diff-file", value)
+                self.assertEqual(observed_code, code)
+                self.assertEqual({**report, "source": expected["source"]}, expected)
+        self.assertEqual(code, 1)
+        return expected
+
+    def test_pure_rename_retains_scope_without_turning_unchanged_lines_into_edits(self) -> None:
+        old, new = 'src/payments/ß "fee".py', "lib/fee module.py"
+        self.write(old, "use(unchanged_provider)\n")
+        self.commit("begin")
+        (self.repo / "lib").mkdir()
+        self.git("mv", old, new)
+        report = self.assert_patch_parity()
+        self.assertEqual(report["changed_files"], sorted([old, new]))
+        self.assertEqual([d["decision_id"] for d in report["decisions"]], ["D-001"])
+        self.assertEqual(report["decisions"][0]["problems"], ["retired_evidence"])
+
+    def test_edited_rename_attributes_only_changed_lines_to_their_own_side(self) -> None:
+        old, new = "src/payments/old fee.py", 'lib/ß "new" fee.py'
+        common = "use(unchanged_provider)\n" + "".join(f"value_{i} = {i}\n" for i in range(16))
+        self.write(old, common + "use(legacy_provider)\n")
+        self.commit("begin")
+        (self.repo / "lib").mkdir()
+        self.git("mv", old, new)
+        self.write(new, common + "use(new_provider)\n")
+        report = self.assert_patch_parity()
+        self.assertEqual(report["changed_files"], sorted([old, new]))
+        decisions = {d["decision_id"]: d for d in report["decisions"]}
+        self.assertEqual(set(decisions), {"D-001", "D-003"})
+        self.assertEqual(decisions["D-003"]["matched_terms"], [
+            {"term": "legacy_provider", "files": [old]}, {"term": "new_provider", "files": [new]},
+        ])
+
+        self.commit("move and edit")
+        replay = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "eval_affected.py"), str(self.repo), "--root", self.vault.name,
+             "--commits", "1", "--diff", "--json"], check=True, capture_output=True,
+        )
+        self.assertEqual(set(json.loads(replay.stdout)["term_hits"]), {"legacy_provider", "new_provider"})
+
+    def test_deleted_file_preserves_terms_even_when_the_content_looks_like_a_patch_header(self) -> None:
+        old = 'src/payments/ß old fee.py'
+        self.write(old, "-- legacy_provider\n++ unchanged_provider\nuse(new_provider)\n")
+        self.commit("begin")
+        self.git("rm", old)
+        report = self.assert_patch_parity()
+        self.assertEqual(report["changed_files"], [old])
+        decision = next(d for d in report["decisions"] if d["decision_id"] == "D-003")
+        # A line beginning with -- is a comment. A literal ++ line is code.
+        self.assertEqual(decision["matched_terms"], [
+            {"term": "new_provider", "files": [old]}, {"term": "unchanged_provider", "files": [old]},
+        ])
+        from whykit.mcp_server import VaultTools
+        result, error = VaultTools(self.vault, max_sensitivity="internal").call(
+            "affected", {"files": [old], "diff": self.git("diff", "HEAD")},
+        )
+        self.assertFalse(error, result)
+        self.assertEqual(next(d for d in result["decisions"] if d["decision_id"] == "D-003")["matched_terms"][0],
+                         {"term": "new_provider", "files": [old]})
+
+    def test_branch_head_local_edits_and_merge_checkout_use_the_same_pr_base(self) -> None:
+        shared = [f"value_{i} = {i}\n" for i in range(20)]
+        self.write("shared.py", "".join(shared))
+        self.commit("common ancestor")
+        ancestor = self.git("rev-parse", "HEAD").strip()
+        self.git("branch", "feature")
+        shared[0] = "use(legacy_provider)\n"
+        self.write("shared.py", "".join(shared))
+        self.write("src/payments/main.py", "x = 1\n")
+        self.commit("base branch moves")
+        base_sha = self.git("rev-parse", "HEAD").strip()
+        self.git("checkout", "-q", "feature")
+        feature = (self.repo / "shared.py").read_text(encoding="utf-8").replace("value_19 = 19", "value_19 = 20")
+        self.write("shared.py", feature)
+        self.commit("feature changes another line")
+        self.write("staged.py", "s = 1\n")
+        self.git("add", "staged.py")
+        self.write("shared.py", feature + "use(new_provider)\n")
+        self.write("untracked.py", "use(unchanged_provider)\n")
+        code, report = self.report("--base", "main")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["source"], {"kind": "git", "base": "main", "merge_base": ancestor})
+        self.assertEqual(report["changed_files"], ["shared.py", "staged.py", "untracked.py"])
+        self.assertEqual(report["decisions"][0]["matched_terms"], [
+            {"term": "new_provider", "files": ["shared.py"]}, {"term": "unchanged_provider", "files": ["untracked.py"]},
+        ])
+        code, direct = self.report("--compare-to", "main")
+        self.assertEqual(code, 1)
+        self.assertIn("src/payments/main.py", direct["changed_files"])
+        self.assertIn({"term": "legacy_provider", "files": ["shared.py"]}, direct["decisions"][1]["matched_terms"])
+        self.commit("finish feature")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--no-ff", "-m", "simulated pull request checkout", "feature")
+        code, merged = self.report("--base", base_sha)
+        self.assertEqual(code, 0)
+        self.assertEqual(merged["source"]["merge_base"], base_sha)
+        self.assertEqual((merged["changed_files"], merged["decisions"]), (report["changed_files"], report["decisions"]))
+
+    def test_missing_common_ancestor_returns_an_actionable_error(self) -> None:
+        self.commit("main")
+        self.git("checkout", "--orphan", "other")
+        self.write("unrelated.txt", "y\n")
+        self.commit("unrelated root")
+        code, report = self.report("--base", "main")
+        self.assertEqual((code, report["error"]["code"]), (2, "git_error"))
+        self.assertIn("--compare-to", report["error"]["hint"])
+        code, direct = self.report("--compare-to", "main")
+        self.assertEqual((code, direct["changed_files"]), (0, ["unrelated.txt"]))
+
+    def test_legacy_record_ids_keep_their_scope_and_history_without_trusting_non_records(self) -> None:
+        from whykit.explorer_index import build_explorer_index
+        from whykit.graph import build_graph
+        from whykit.scope import check_scopes, suggest_scopes
+        from whykit.trace import build_trace
+
+        records = self.vault / "06-decisions"
+        old = next(records.glob("d-004-*.md"))
+        new = next(records.glob("d-006-*.md"))
+        # The predecessor uses the v1 alias, the successor uses its Decision ID section.
+        old.write_text(old.read_text(encoding="utf-8").replace("decision_id: D-004\n", "").replace(
+            "aliases: []", "aliases: [D-004]").replace("## Decision ID\n\nD-004", ""), encoding="utf-8")
+        new.write_text(new.read_text(encoding="utf-8").replace("decision_id: D-006\n", ""), encoding="utf-8")
+        # A note outside the canonical record path cannot replace a decision using a body ID.
+        self.write(f"{self.vault.name}/notes/memo.md",
+                   "---\ntype: decision\nstatus: approved\nsupersedes: D-006\n---\n## Decision ID\n\nD-099\n")
+        self.commit("legacy ledger")
+        rows = {r["decision_id"]: r for r in build_trace(self.vault)["decisions"]}
+        self.assertEqual(rows["D-004"]["superseded_by"], ["D-006"])
+        self.assertTrue(rows["D-006"]["live"])
+        self.assertNotIn("D-099", rows)
+        graph = build_graph(self.vault)
+        ids = {n["decision_id"]: n["id"] for n in graph["nodes"] if n.get("decision_id")}
+        self.assertIn({"from": ids["D-006"], "to": ids["D-004"], "type": "supersedes"}, graph["edges"])
+        export = build_explorer_index(self.vault, private=True)
+        self.assertEqual(next(r for r in export["decisions"] if r["id"] == "D-004")["supersededBy"], "D-006")
+        for r in (check_scopes(self.vault, self.repo), suggest_scopes(self.vault, self.repo, ["D-006"])):
+            self.assertIn("D-006", [item["decision_id"] for item in r["decisions"]])
+        _, report = self.report("--files", "src/web/checkout/view.ts")
+        self.assertEqual([r["decision_id"] for r in report["decisions"]], ["D-006"])
+        self.assertIn("unverified_local_approval", report["decisions"][0]["problems"])
+
+    def test_evidence_locations_with_spaces_match_files_and_directories_at_either_root(self) -> None:
+        register = self.vault / "00-context" / "evidence-register.md"
+        original = register.read_text(encoding="utf-8")
+        url = "https://example.com/harbor/provider-webhooks.html"
+        for location, changed in (
+            ("docs/provider guide.md", "docs/provider guide.md"),
+            ("docs/deep/provider guides/", "docs/deep/provider guides/retry.md"),
+            ("internal/provider guide.md", "team decisions/internal/provider guide.md"),
+        ):
+            with self.subTest(location=location):
+                register.write_text(original.replace(url, location), encoding="utf-8")
+                code, report = self.report("--files", changed, "docs/deep/provider guides-old/retry.md")
+                self.assertEqual(code, 1)
+                self.assertEqual([d["decision_id"] for d in report["decisions"]], ["D-003"])
+                self.assertEqual(report["decisions"][0]["matched_sources"], [{"evidence_id": "E-003", "files": [changed]}])
+                self.assertIn("cited_source_changed", report["decisions"][0]["problems"])
+        register.write_text(original, encoding="utf-8")
+        self.assertEqual(self.report("--files", "harbor/provider-webhooks.html")[1]["decisions"], [])
 
 
 class AdrModeTests(unittest.TestCase):

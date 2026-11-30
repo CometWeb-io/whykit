@@ -117,7 +117,7 @@ committed:
 whykit new --root my-ledger decision "Store money as integer cents" \
   --owner Payments --status draft --source E-001 --applies-to 'src/payments/**'
 whykit affected --root my-ledger --files src/payments/ledger.py   # before you edit
-whykit affected --root my-ledger --base origin/main --format markdown   # in a pull request
+whykit affected --root my-ledger --base "$(git merge-base origin/main HEAD)" --format markdown
 ```
 
 Don't want to write scopes by hand? Let Git suggest them from the commits that
