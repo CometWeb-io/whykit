@@ -25,6 +25,7 @@ Whether the change is consistent with a decision is left to a person.
 """
 from __future__ import annotations
 
+import codecs
 import datetime as dt
 import fnmatch
 import os
@@ -33,7 +34,6 @@ import subprocess
 from pathlib import Path
 
 from .agent_preflight import assess_decisions
-from .lint import DECISION_ID_RE
 from .vault_index import VaultIndex
 
 MAX_FILES = 5000
@@ -263,58 +263,114 @@ def _normalize(repo: Path, raw: str) -> str:
     return posix
 
 
-def changed_files(repo: Path, *, files: list[str] | None, base: str | None) -> tuple[list[str], dict]:
+def changed_files(repo: Path, *, files: list[str] | None, base: str | None,
+                  compare_to: str | None = None) -> tuple[list[str], dict]:
     """The repository-relative paths under review and where they came from."""
     if files:
         paths = [_normalize(repo, item) for item in files]
         source = {"kind": "files", "base": None}
     else:
-        reference = base or "HEAD"
+        reference = base or compare_to or "HEAD"
         if reference.startswith("-"):
-            raise AffectedError("invalid_argument", f"invalid --base: {reference}")
+            raise AffectedError("invalid_argument", f"invalid Git reference: {reference}")
+        source = {"kind": "git", "base": reference}
+        if base:
+            try:
+                reference = _git(repo, "merge-base", reference, "HEAD")[0].strip()
+            except AffectedError as exc:
+                if exc.code != "git_error":
+                    raise
+                raise AffectedError("git_error", f"cannot find a merge base for {base} and HEAD: {exc}",
+                                    hint="check the ref and fetch its history, or use --compare-to REF for a direct comparison") from exc
+            source["merge_base"] = reference
         paths = _git(repo, "diff", "--name-only", "--relative", "--no-renames", "-z", reference, "--")
         # A plan in progress includes new files Git does not track yet.
         paths += _git(repo, "ls-files", "--others", "--exclude-standard", "-z")
-        source = {"kind": "git", "base": reference}
     unique = sorted(set(paths))
     if len(unique) > MAX_FILES:
         raise AffectedError("invalid_argument", f"more than {MAX_FILES} changed files")
     return unique, source
 
 
+_GIT_ESCAPE = re.compile(rb'\\(?:[0-3][0-7]{2}|[abfnrtv"\\])')
+_HUNK = re.compile(r"^@@ -[0-9]+(?:,([0-9]{1,19}))? \+[0-9]+(?:,([0-9]{1,19}))? @@")
+
+
+def _patch_path(raw: str, prefix: str = "") -> str | None:
+    """Decode Git's C-quoted bytes before interpreting a patch path."""
+    if raw.startswith('"') and raw.endswith('"'):
+        value = raw[1:-1].encode("utf-8", "surrogatepass")
+        raw = _GIT_ESCAPE.sub(lambda match: codecs.escape_decode(match[0])[0], value).decode("utf-8", "replace")
+    if raw == "/dev/null":
+        return None
+    path = raw.removeprefix(prefix)
+    normalized = path.replace("\\", "/")
+    if (not path or normalized.startswith("/") or path[1:2] == ":" or "\x00" in path
+            or any(part in {".", ".."} for part in normalized.split("/"))):
+        return None
+    return path
+
+
 def parse_unified_diff(text: str) -> tuple[dict[str, list[str]], bool]:
-    """Added and removed lines per file from a unified diff (``git diff`` or a planned patch)."""
+    """Every changed path, with removed lines on its old side and added lines on its new side."""
     lines: dict[str, list[str]] = {}
-    total = 0
-    current: str | None = None
-    for raw in text.splitlines():
+    old: str | None = None
+    new: str | None = None
+    remaining = total = 0
+    copied = False
+    truncated = False
+    for raw in text.split("\n"):
+        if remaining > 0:
+            marker = raw[:1]
+            if marker == "\\":
+                continue  # "\ No newline at end of file" does not consume either range.
+            if marker in {" ", "-", "+"}:
+                remaining -= 2 if marker == " " else 1
+                path = old if marker == "-" else new if marker == "+" else None
+                if path and not truncated:
+                    total += len(raw.encode("utf-8", "surrogatepass"))
+                    if total > MAX_DIFF_BYTES:
+                        truncated = True
+                    else:
+                        lines[path].append(raw[1:])
+                continue
+            remaining = 0
+        raw = raw.removesuffix("\r")
         if raw.startswith("diff --git "):
-            match = re.match(r"diff --git a/(.+) b/(.+)$", raw)
-            current = match.group(2) if match else None
-            continue
-        if raw.startswith("+++ "):
-            name = raw[4:].split("\t", 1)[0]
-            current = name[2:] if name.startswith("b/") else (None if name == "/dev/null" else name)
-            continue
-        if raw.startswith("--- "):
-            name = raw[4:].split("\t", 1)[0]
-            if name != "/dev/null":
-                current = name[2:] if name.startswith("a/") else name
-            continue
-        if current and raw[:1] in "+-":
-            total += len(raw)
-            if total > MAX_DIFF_BYTES:
-                return lines, True
-            lines.setdefault(current, []).append(raw[1:])
-    return lines, False
-
-
-def diff_paths(lines: dict[str, list[str]], text: str) -> list[str]:
-    """Every file a unified diff names, including ones with no changed lines."""
-    names = set(lines)
-    for match in re.finditer(r"(?m)^diff --git a/(.+) b/(.+)$", text):
-        names.add(match.group(2))
-    return sorted(name for name in names if not pattern_problem(name))
+            old = new = None
+            copied = False
+            # A binary or mode-only change may have no other path header.
+            # Both default prefixes have the same width, even in C quotes.
+            # Splitting in the middle preserves spaces and literal " b/" in names.
+            pair = raw[len("diff --git "):]
+            mid = len(pair) // 2
+            if pair[mid:mid + 1] == " ":
+                a = _patch_path(pair[:mid], "a/")
+                b = _patch_path(pair[mid + 1:], "b/")
+                if a and a == b:
+                    lines.setdefault(a, [])
+                    old = new = a
+        elif raw.startswith("rename from "):
+            old = _patch_path(raw[len("rename from "):])
+            if old:
+                lines.setdefault(old, [])
+        elif raw.startswith(("rename to ", "copy to ")):
+            copied = raw.startswith("copy to ")
+            new = _patch_path(raw.split(" ", 2)[2])
+            if new:
+                lines.setdefault(new, [])
+        elif raw.startswith("--- "):
+            old = None if copied else _patch_path(raw[4:].partition("\t")[0], "a/")
+            if old:
+                lines.setdefault(old, [])
+        elif raw.startswith("+++ "):
+            new = _patch_path(raw[4:].partition("\t")[0], "b/")
+            if new:
+                lines.setdefault(new, [])
+        elif match := _HUNK.match(raw):
+            # A context line consumes one line from each range.
+            remaining = int(match[1] or "1") + int(match[2] or "1")
+    return lines, truncated
 
 
 def changed_lines(repo: Path, base: str, paths: list[str]) -> tuple[dict[str, list[str]], bool]:
@@ -322,13 +378,12 @@ def changed_lines(repo: Path, base: str, paths: list[str]) -> tuple[dict[str, li
 
     Untracked files count as entirely added. Binary files have no lines.
     """
-    total = 0
     if base.startswith("-"):
         raise AffectedError("invalid_argument", f"invalid --base: {base}")
     try:
         result = subprocess.run(
-            ["git", "-c", "core.quotepath=off", "-C", str(repo), "diff", "-U0", "--no-renames", "--no-color",
-             "--no-ext-diff", "--relative", base, "--"],
+            ["git", "-c", "core.quotepath=off", "-C", str(repo), "diff", "-U0", "--find-renames",
+             "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--no-ext-diff", "--relative", base, "--"],
             capture_output=True, timeout=120, check=False,
         )
     except FileNotFoundError as exc:
@@ -376,7 +431,7 @@ def repository_sources(root: Path, vault_prefix: str | None) -> dict[str, list[s
         if not location or re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", location):
             continue
         location = location.removeprefix("./")
-        if pattern_problem(location) or any(char in location for char in "*?[ "):
+        if pattern_problem(location) or any(char in location for char in "*?["):
             continue
         candidates = [location]
         if vault_prefix and vault_prefix != ".":
@@ -430,8 +485,8 @@ def build_affected(
 
     live: list[dict] = []
     for note in vault.notes:
-        did = str(note.front.get("decision_id") or "").strip()
-        if not DECISION_ID_RE.fullmatch(did) or note.front.get("type") != "decision":
+        did = vault.record_decision_id(note)
+        if did is None or note.front.get("type") != "decision":
             continue
         if str(note.front.get("status") or "") != "approved":
             continue
@@ -449,11 +504,7 @@ def build_affected(
             "cited": set(note.cited_evidence),
             "terms": terms,
         })
-    superseded = {
-        str(note.front.get("supersedes") or "").strip()
-        for note in vault.notes
-        if str(note.front.get("status") or "") in {"approved", "superseded", "archived"}
-    }
+    superseded = vault.effective_successors()
     live = [record for record in live if record["decision_id"] not in superseded]
     if hide_above_ceiling and ceiling is not None:
         live = [record for record in live if record["rank"] <= ceiling]

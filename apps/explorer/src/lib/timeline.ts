@@ -37,6 +37,27 @@ export type TimelineEntry = {
   superseded: boolean;
 };
 
+export function decisionTookEffect(row: DecisionRow): boolean {
+  return ["accepted", "approved", "superseded", "archived"].includes(row.status);
+}
+
+/** Resolve visible, effective replacement edges, including pointers in older indexes. */
+export function effectiveSuccessors(rows: readonly DecisionRow[]) {
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const successors = new Map<string, DecisionRow | null>();
+  function add(predecessor: string, successor: DecisionRow) {
+    if (!decisionTookEffect(successor) || !byId.has(predecessor)) return;
+    const previous = successors.get(predecessor);
+    successors.set(predecessor, previous === undefined || previous === successor ? successor : null);
+  }
+  for (const row of rows) {
+    if (row.supersedes) add(row.supersedes, row);
+    const next = row.supersededBy ? byId.get(row.supersededBy) : undefined;
+    if (next && (!next.supersedes || next.supersedes === row.id)) add(row.id, next);
+  }
+  return successors;
+}
+
 /**
  * One entry per decision-log row, with the period it was in force: from its
  * own date until the date of the decision that superseded it.
@@ -45,13 +66,9 @@ export function decisionTimeline(
   decisions: readonly DecisionRow[],
   resolveDoc: (id: string) => VaultDoc | undefined,
 ): TimelineEntry[] {
-  const byId = new Map(decisions.map(d => [d.id, d]));
-  const successorOf = new Map<string, DecisionRow>();
-  for (const d of decisions) {
-    if (d.supersedes && !successorOf.has(d.supersedes)) successorOf.set(d.supersedes, d);
-  }
+  const successors = effectiveSuccessors(decisions);
   return decisions.map(row => {
-    const successor = (row.supersededBy ? byId.get(row.supersededBy) : undefined) ?? successorOf.get(row.id);
+    const successor = successors.get(row.id) ?? undefined;
     const doc = row.recordId ? resolveDoc(row.recordId) : undefined;
     const start = parseDay(row.date);
     const succeeded = successor ? parseDay(successor.date) : null;

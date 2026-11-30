@@ -57,6 +57,11 @@
             "string",
             "null"
           ]
+        },
+        "merge_base": {
+          "description": "Effective common ancestor for a Git --base comparison.",
+          "type": "string",
+          "pattern": "^([a-f0-9]{40}|[a-f0-9]{64})$"
         }
       },
       "additionalProperties": true

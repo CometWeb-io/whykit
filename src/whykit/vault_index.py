@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .io import vault_read_lock
-from .lint import Note, _normalise, _build_index, _link_key, _real, _resolve, _within, collect_markdown, load_note, path_cache, rel, strip_markdown_suffix
+from .lint import DECISION_ID_RE, Note, _normalise, _build_index, _link_key, _real, _resolve, _within, collect_markdown, load_note, path_cache, rel, strip_markdown_suffix
 
 
 class NoteCache:
@@ -156,6 +156,31 @@ class VaultIndex:
             _relative=self._relative,
             confined=True,
         )
+
+    def record_decision_id(self, note: Note) -> str | None:
+        """Read a declared ID or the supported identity of a canonical legacy decision."""
+        if "decision_id" in note.front:
+            value = str(note.front["decision_id"]).strip()
+            return value if DECISION_ID_RE.fullmatch(value) else None
+        if note.front.get("type") != "decision":
+            return None
+        from .knowledge_visibility import canonical_decision_id
+
+        return canonical_decision_id(note, self.root)
+
+    def effective_successors(self) -> dict[str, list[str]]:
+        """Index replacements that took effect; proposals leave the predecessor binding."""
+        successors: dict[str, list[str]] = {}
+        for note in self.notes:
+            if note.front.get("type") != "decision":
+                continue
+            if note.front.get("status") not in ("approved", "superseded", "archived"):
+                continue
+            predecessor = str(note.front.get("supersedes") or "").strip()
+            successor = self.record_decision_id(note)
+            if successor and DECISION_ID_RE.fullmatch(predecessor):
+                successors.setdefault(predecessor, []).append(successor)
+        return successors
 
     def note_for(self, path: Path) -> Note | None:
         return self.by_path.get(_real(Path(path)))

@@ -1,5 +1,6 @@
 import type { DecisionRow, EvidenceRow, Finding, VaultDoc, VaultIndex } from "../types.ts";
 import { extractWikilinks } from "./markdown.ts";
+import { effectiveSuccessors } from "./timeline.ts";
 import { foldText } from "./unicode.ts";
 
 export type VaultModel = ReturnType<typeof createVaultModel>;
@@ -114,10 +115,10 @@ export function createVaultModel(vault: VaultIndex) {
   }
 
   const decisionsById = new Map(vault.decisions.map(row => [row.id, row]));
-  const supersededBy = new Map<string, string>();
-  for (const row of vault.decisions) {
-    if (row.supersedes) supersededBy.set(row.supersedes, row.id);
-  }
+  const successors = effectiveSuccessors(vault.decisions);
+  const predecessorOf = new Map<string, string>();
+  for (const [previous, next] of successors) if (next) predecessorOf.set(next.id, previous);
+  const successorFor = (id: string) => successors.get(id) ?? undefined;
 
   /**
    * The full supersession lineage a decision belongs to, oldest first.
@@ -131,8 +132,9 @@ export function createVaultModel(vault: VaultIndex) {
     const seen = new Set([start.id]);
     const back: DecisionRow[] = [];
     let cursor = start;
-    while (cursor.supersedes) {
-      const prev = decisionsById.get(cursor.supersedes);
+    for (;;) {
+      const previousId = predecessorOf.get(cursor.id);
+      const prev = previousId ? decisionsById.get(previousId) : undefined;
       if (!prev || seen.has(prev.id)) break;
       seen.add(prev.id);
       back.unshift(prev);
@@ -141,8 +143,7 @@ export function createVaultModel(vault: VaultIndex) {
     const forward: DecisionRow[] = [];
     cursor = start;
     for (;;) {
-      const nextId = cursor.supersededBy ?? supersededBy.get(cursor.id);
-      const next = nextId ? decisionsById.get(nextId) : undefined;
+      const next = successorFor(cursor.id);
       if (!next || seen.has(next.id)) break;
       seen.add(next.id);
       forward.push(next);
@@ -181,6 +182,7 @@ export function createVaultModel(vault: VaultIndex) {
     vault,
     docs,
     resolveDoc,
+    successorFor,
     searchDocs,
     attachBodies,
     attachFindings,

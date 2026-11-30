@@ -27,7 +27,7 @@ from .vault_index import VaultIndex
 from .console import emit_json, emit_machine
 
 
-def document_node(note, node_id: str) -> dict:
+def document_node(note, node_id: str, decision_id: str | None = None) -> dict:
     """The graph node for one note (``kind: document``)."""
     return {
         "id": node_id,
@@ -37,7 +37,7 @@ def document_node(note, node_id: str) -> dict:
         "status": str(note.front.get("status") or ""),
         "owner": str(note.front.get("owner") or ""),
         "sensitivity": note_sensitivity_label(note),
-        "decision_id": str(note.front.get("decision_id") or "") or None,
+        "decision_id": str(note.front.get("decision_id") or "") or decision_id,
         "source_of_truth": note.front.get("source_of_truth") is True,
     }
 
@@ -78,8 +78,8 @@ def build_graph(
         return strip_markdown_suffix(vault_index.relative(path))
 
     for note in notes:
-        value = str(note.front.get("decision_id") or "").strip()
-        if DECISION_ID_RE.fullmatch(value):
+        value = vault_index.record_decision_id(note)
+        if value is not None:
             if value in path_by_decision:
                 duplicate_decisions.add(value)
             path_by_decision[value] = node_id(note.path)
@@ -93,7 +93,7 @@ def build_graph(
 
     for note in selected:
         source = node_id(note.path)
-        nodes.append(document_node(note, source))
+        nodes.append(document_node(note, source, vault_index.record_decision_id(note)))
         for target, resolved, ambiguous in wikilink_resolutions(note, vault_index):
             if resolved is None or ambiguous:
                 unresolved.append({

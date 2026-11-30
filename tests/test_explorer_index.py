@@ -93,6 +93,28 @@ class ExplorerIndexPolicyTests(unittest.TestCase):
             with self.subTest(doc=doc_id):
                 self.assertEqual(doc["citations"], graph_cited)
 
+    def test_drafting_then_approving_a_successor_updates_the_exported_lineage(self) -> None:
+        from _vaults import fill_decision
+        from whykit.review import approve_decision
+        from whykit.scaffold import create_decision
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "vault"
+            shutil.copytree(ROOT / "examples" / "payments", vault)
+            new_id, path = create_decision(vault, title="Adopt a new rounding rule", owner="Ops", status="draft",
+                                        source_ids=["E-005"], supersedes="D-001", sensitivity="public")
+
+            def current() -> dict:
+                return {row["id"]: row for row in build_explorer_index(vault)["decisions"]}
+
+            pending = current()
+            self.assertEqual(pending[new_id]["supersedes"], "D-001")
+            self.assertIsNone(pending["D-001"].get("supersededBy"))
+            fill_decision(path)
+            plan = approve_decision(vault, new_id, reviewer="Ops")
+            approve_decision(vault, new_id, reviewer="Ops", write=True, expected_sha256=plan["expected_sha256"])
+            self.assertEqual(current()["D-001"].get("supersededBy"), new_id)
+
     def test_index_still_matches_its_schema(self) -> None:
         import json
 

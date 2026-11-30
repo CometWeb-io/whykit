@@ -203,6 +203,44 @@ class ScopeCheckTests(GitScenarioTests):
         self.assertEqual(code, 0)
         self.assertEqual([f["kind"] for f in report["decisions"][0]["findings"]], ["unscoped"])
 
+    def test_predecessor_remains_live_until_successor_approval(self) -> None:
+        self.scope_record('applies_to: ["src/retired/**"]')
+        root = str(self.vault)
+        code, out, err = call("new", "--root", root, "decision", "Replacement", "--owner", "Payments",
+                              "--status", "draft", "--supersedes", "D-001", "--source", "E-001")
+        self.assertEqual(code, 0, out + err)
+
+        def trace() -> dict:
+            code, out, err = call("trace", "--root", root, "--decision", "D-001", "--json")
+            self.assertEqual(code, 0, out + err)
+            return json.loads(out)["decisions"][0]
+
+        def matched_decisions() -> list[str]:
+            code, out, err = call("affected", "--root", root, "--repo", str(self.repo),
+                                  "--files", "src/retired/changed.py", "--json")
+            self.assertEqual(code, 0, out + err)
+            return [row["decision_id"] for row in json.loads(out)["decisions"]]
+
+        code, report = self.check("--strict")
+        self.assertEqual(code, 1)
+        self.assertEqual([d["decision_id"] for d in report["decisions"]], ["D-001"])
+        self.assertEqual(self.suggest("D-001")[0], 0)
+        self.assertEqual(self.suggest("D-002")[0], 0)
+        self.assertEqual(matched_decisions(), ["D-001"])
+        self.assertTrue(trace()["live"])
+        self.assertEqual(trace()["superseded_by"], [])
+
+        fill_decision(next((self.vault / "06-decisions").glob("d-002-*.md")))
+        plan = approve_decision(self.vault, "D-002", reviewer="Payments")
+        approve_decision(self.vault, "D-002", reviewer="Payments", write=True, expected_sha256=plan["expected_sha256"])
+        code, report = self.check("--strict")
+        self.assertEqual(code, 0)
+        self.assertEqual([d["decision_id"] for d in report["decisions"]], ["D-002"])
+        self.assertEqual(self.suggest("D-001")[0], 1)
+        self.assertEqual(matched_decisions(), [])
+        self.assertFalse(trace()["live"])
+        self.assertEqual(trace()["superseded_by"], ["D-002"])
+
     def test_dead_broad_and_unseen(self) -> None:
         self.scope_record('applies_to: ["src/payments/**", "src/billing/**", "src/**"]\nwatch_terms: ["ledger", "cross-fech"]')
         self.write("src/payments/ledger.py", "def ledger():\n    pass\n")

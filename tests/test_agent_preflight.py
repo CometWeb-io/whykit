@@ -175,6 +175,12 @@ class PreflightTests(unittest.TestCase):
         successor = self.record.with_name("d-002-successor.md")
         successor.write_text(self.record.read_text(encoding="utf-8").replace("D-001", "D-002").replace(
             "status: approved", "supersedes: D-001\nstatus: draft"), encoding="utf-8")
+        # A proposed replacement is not yet a binding decision.
+        pending = self.check()
+        self.assertNotIn("superseded", self.codes(pending))
+        self.assertNotEqual(pending["verdict"], "blocked")
+        successor.write_text(successor.read_text(encoding="utf-8").replace(
+            "status: draft", "status: approved"), encoding="utf-8")
         report = self.check()
         self.assertIn("superseded", self.codes(report))
         self.assertEqual(report["verdict"], "blocked")

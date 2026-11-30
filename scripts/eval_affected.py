@@ -38,11 +38,12 @@ def recent_commits(repo: Path, count: int) -> list[str]:
 
 
 def changed(repo: Path, commit: str) -> list[str]:
-    return sorted({p.strip() for p in _git(repo, "show", "--name-only", "--format=", "--no-renames", "-z", commit, "--") if p.strip()})
+    return sorted(set(_git(repo, "show", "--name-only", "--format=", "--no-renames", "-z", commit, "--")))
 
 
 def commit_diff(repo: Path, commit: str) -> dict[str, list[str]]:
-    out = subprocess.run(["git", "-C", str(repo), "show", "-U0", "--no-renames", "--no-color", "--format=", commit],
+    out = subprocess.run(["git", "-C", str(repo), "show", "-U0", "--find-renames",
+                          "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--format=", commit],
                          capture_output=True, check=False).stdout.decode("utf-8", "replace")
     return parse_unified_diff(out)[0]
 

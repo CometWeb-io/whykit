@@ -192,9 +192,28 @@ edits), or let Git list them:
 ```bash
 whykit affected --root decisions --files src/payments/ledger.py src/web/home.html
 whykit affected --root decisions                              # changes since HEAD, plus untracked files
-whykit affected --root decisions --base origin/main           # a branch or pull request
+whykit affected --root decisions --base origin/main           # changes on this branch or pull request
+whykit affected --root decisions --compare-to origin/main     # differences from the current main tree
 git diff | whykit affected --root decisions --diff-file -     # a planned patch, before committing
 ```
+
+PyPI 0.5.1 compares the working tree directly to `--base REF`. On that
+release, pass the output of `git merge-base origin/main HEAD` as the base
+for a pull request checkout with diverging histories.
+
+In the development version, `--base REF` compares the working tree with the merge base of `REF` and
+`HEAD`. On a feature branch, commits added only to the base branch drop out
+of the report. On a pull request merge checkout, the base commit is already
+an ancestor. Both `--base` and `--compare-to` include staged, unstaged and
+untracked files. The JSON report records the requested ref in `source.base`
+and, for `--base`, the shared commit in `source.merge_base`. Fetch both
+histories for a pull request comparison. `--compare-to REF` compares
+directly against the specified tree, including differences on either branch.
+
+A Git rename includes the old and new paths for scope and evidence matching.
+Removed lines belong to the old path and added lines to the new path. A pure
+rename has no edited lines for `watch_terms`. A deleted file contributes its
+removed lines. These rules also apply to a patch read from a file or stdin.
 
 `--repo DIR` sets the code repository the paths are relative to (default: the
 working directory). When the vault lives inside that repository, its own files
@@ -221,6 +240,8 @@ Many decisions rest on a file next to the code: a benchmark result, a spec,
 a threat model, a config. When an evidence row's location has no URL scheme
 (`bench/load.csv`, not `https://…`), WhyKit reads it as a path relative to the
 repository root, or to the vault when the vault sits inside the repository.
+Literal paths may contain spaces, for example `docs/provider guide.md` or
+`bench/load tests/`.
 If the change modifies that file or anything below that folder, every live
 decision that cites the source is reported with `cited_source_changed`, even
 when its scope does not cover the code being changed. The report names the

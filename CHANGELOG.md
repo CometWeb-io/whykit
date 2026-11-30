@@ -17,6 +17,14 @@ CLI and the lint rule codes.
   that rarely occur as one exact phrase. Sensitivity filtering and cursor
   binding apply to every ranking.
 
+### Fixed
+
+- A proposed successor leaves the approved decision in scope and in its trace
+  until the successor takes effect.
+- Git and saved patches report both paths of a rename and watch terms in deleted
+  lines. Local cited source paths can include spaces. `affected --base` measures
+  changes since the common ancestor. Use `--compare-to` for direct comparison.
+
 ## [0.5.1] - 2026-11-14
 
 ### Fixed
