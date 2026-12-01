@@ -27,7 +27,7 @@ class CandidateValidationTests(unittest.TestCase):
         import re
 
         text = WORKFLOW.read_text(encoding='utf-8')
-        candidate = 'b75e8b3283356dd6826c52e3b5de0fcb13bbfddf'
+        candidate = 'fd7b6c980e0e22ca3dc111c5776f39b37b0c38c8'
         self.assertNotIn('inputs.candidate_sha', text)
         self.assertIn(f'CANDIDATE_SHA: {candidate}', text)
         refs = re.findall(r'^\s+ref: ([0-9a-f]{40})\s*$', text, re.MULTILINE)
