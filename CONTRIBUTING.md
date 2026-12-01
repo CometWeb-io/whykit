@@ -86,6 +86,15 @@ README quickstart runs, and that relative links resolve.
 and compares the output with the `text` blocks on the page. Write commands the
 way a reader will type them, and use reserved example domains.
 
+To exercise the README and migration guide against released packages, install
+the clients in separate environments. When running the Python suite, use
+absolute executable paths for these environment variables.
+
+- `WHYKIT_PUBLISHED_CLI` runs the README quickstart with the published client.
+- `WHYKIT_034` selects the 0.3.4 client for the upgrade and recovery test.
+- `WHYKIT_MIGRATION_CLIENT` selects the 0.4 or 0.5 client used throughout that
+  upgrade. Set it when the checkout has moved on to a newer version.
+
 ## Good contribution areas
 
 - a failing linter fixture plus a focused fix;

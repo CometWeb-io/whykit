@@ -54,9 +54,27 @@ class InitTests(unittest.TestCase):
     def test_conflicting_layout_flags_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             target = Path(td) / "vault"
-            result = run("init", "--minimal", "--full", str(target))
-            self.assertEqual(result.returncode, 2)
-            self.assertFalse(target.exists())
+            for selection in (("--full",), ("--profile", "gtm")):
+                with self.subTest(selection=selection):
+                    result = run("init", "--minimal", *selection, str(target), "--json")
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(json.loads(result.stdout)["error"]["code"], "usage")
+                    self.assertFalse(target.exists())
+
+    def test_gtm_profile_creates_the_same_files_as_full(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for name, selection in (("named", ("--profile", "gtm")), ("legacy", ("--full",))):
+                result = run("init", *selection, str(root / name), "--json")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["layout"], "full")
+            named, legacy = root / "named", root / "legacy"
+            files = {path.relative_to(legacy) for path in legacy.rglob("*") if path.is_file()}
+            self.assertEqual({path.relative_to(named) for path in named.rglob("*") if path.is_file()}, files)
+            self.assertIn(Path("01-strategy/README.md"), files)
+            for path in files:
+                with self.subTest(path=path):
+                    self.assertEqual((named / path).read_bytes(), (legacy / path).read_bytes())
 
     def test_init_produces_a_vault_that_lints_without_errors(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -389,3 +389,27 @@ BOM that is not at the start of the file, whitespace and any edited character.
 
 Schemas: [`snapshot.schema.json`](../schemas/snapshot.schema.json) and
 [`snapshot-verify.schema.json`](../schemas/snapshot-verify.schema.json).
+
+## Recording a private validation run
+
+To repeat a check on a real vault, record the client version, source commit
+and local edits, the vault snapshot, the exact command and its exit code.
+A minimal private run record can look like this:
+
+```json
+{
+  "checked_at": "2026-11-15T12:00:00Z",
+  "client": {"version": "0.5.1", "commit": null, "dirty": null},
+  "vault": {"commit": null, "snapshot_sha256": null, "dirty": null},
+  "command": ["whykit", "--no-cache", "lint", "--root", "COPY", "--today", "2026-11-15", "--strict", "--json"],
+  "exit_code": 1,
+  "result": "FAIL",
+  "errors": 0,
+  "warnings": 2
+}
+```
+
+This is a fictional example. Use `null` for unknown values. Record a snapshot
+digest when the vault includes uncommitted inputs. Keep the report, paths and
+source material in the private workspace. Counts describe the named check on
+that snapshot.

@@ -24,7 +24,6 @@ def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("bash") and shutil.which("git"),
                      "guide's copy example requires POSIX, bash and Git")
-@unittest.skipUnless(NEW.is_file(), "the guide runs the installed `whykit` entry point; use `uv run` so it sits beside the interpreter")
 class MigrationGuideTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory(prefix="whykit-04-guide-")
@@ -53,12 +52,12 @@ class MigrationGuideTests(unittest.TestCase):
         self.blocks = re.findall(r"```bash\n(.*?)```", DOC.read_text(encoding="utf-8"), re.S)
         self.assertEqual(len(self.blocks), 4)
 
-    def block(self, number: int, old: str, backup: Path | None = None) -> str:
+    def block(self, number: int, old: str, backup: Path | None = None, *, new: Path | None = None) -> str:
         values = {
             "VAULT": self.vault,
             "BACKUP": backup or self.base / "backup",
             "OLD_WHYKIT": old,
-            "NEW_WHYKIT": self.new_version_stub if number == 0 else NEW,
+            "NEW_WHYKIT": new or self.new_version_stub,
             "RESTORED": self.base / "trial",
             "RECOVERED": self.base / "recovered",
         }
@@ -72,9 +71,19 @@ class MigrationGuideTests(unittest.TestCase):
     def test_guide_upgrade_then_restore_real_034_with_git_history(self) -> None:
         assert OLD is not None
         self.assertEqual(run([OLD, "--version"]).stdout.strip(), "whykit 0.3.4")
-        self.assertRegex(run([str(NEW), "--version"]).stdout.strip(), r"^whykit 0\.[45]\.")
+        requested = os.environ.get("WHYKIT_MIGRATION_CLIENT")
+        selected = Path(requested) if requested else NEW
+        supported = r"^whykit 0\.[45]\."
+        hint = "set WHYKIT_MIGRATION_CLIENT to the installed 0.4 or 0.5 CLI"
+        if not requested and not selected.is_file():
+            self.skipTest(hint)
+        version = run([str(selected), "--version"]).stdout.strip()
+        if not requested and not re.match(supported, version):
+            self.skipTest(f"{version} is outside this migration guide; {hint}")
+        self.assertRegex(version, supported, hint)
         history = run(["git", "-C", str(self.vault), "rev-parse", "HEAD"]).stdout.strip()
-        script = self.block(0, OLD) + self.block(1, OLD)
+        # The guide binds NEW_WHYKIT in its first block and reuses it through recovery.
+        script = self.block(0, OLD, new=selected) + self.block(1, OLD)
         script += ('"$NEW_WHYKIT" review record D-001 --root "$RESTORED" '
                    '--reviewer "Example Reviewer" --outcome confirmed --today 2026-09-18 --json\n')
         script += self.block(2, OLD) + self.block(3, OLD)
@@ -98,6 +107,14 @@ class MigrationGuideTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("vault and backup must not contain one another", result.stderr)
         self.assertFalse(target.exists())
+
+    def test_backup_checks_the_selected_client_before_copying(self) -> None:
+        result = subprocess.run(["bash", "--noprofile", "--norc", "-c",
+                                 self.block(0, str(self.old_stub), new=self.old_stub)],
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("Expected a 0.4 or 0.5 client", result.stderr)
+        self.assertFalse((self.base / "backup").exists())
 
     def test_backup_refuses_an_existing_destination(self) -> None:
         target = self.base / "existing"
@@ -131,6 +148,7 @@ class MigrationGuideTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Needed a single revision", result.stderr)
 
+    @unittest.skipUnless(NEW.is_file(), "run with the installed checkout CLI beside the interpreter")
     def test_documented_downgrade_check_reports_new_records_as_blocked(self) -> None:
         trial = self.base / "trial"
         shutil.copytree(ROOT / "examples/outcomes", trial,

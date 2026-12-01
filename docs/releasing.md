@@ -127,12 +127,13 @@ which fixes its certifi and Sigstore runtime. These floors follow the
    separate commit rather than the merge commit, preserve it in main's history
    with a merge commit and verify ancestry afterwards. Squash or rebase merging
    does not preserve the candidate SHA.
-5. **Check the exact candidate in GitHub Actions.** Run the manual
-   `Release candidate check` workflow from the protected default branch after
-   verifying that its reviewed fixed SHA is the candidate. The workflow is
-   pinned to the reviewed 0.5.1 candidate; change the pin in a reviewed PR before
-   testing a different candidate. Supply the expected version and both archive digests from
-   step 3. It verifies main ancestry, runs
+5. **Check the exact candidate in GitHub Actions.** Once the release commit
+   exists on `main`, open a separate PR to update `CANDIDATE_SHA` and every
+   candidate checkout in [the workflow](../.github/workflows/candidate-check.yml)
+   to that same full SHA. Keep the candidate SHA when merging this workflow
+   update. Run `Release candidate check` from the protected default branch
+   with the expected version and both archive digests from step 3. It verifies
+   main ancestry, runs
    candidate tests and the history scan, and builds candidate-bound archives
    and an SBOM without publish permissions. Download its artifact; confirm the
    SBOM lists only `whykit` at the release version. The build fails if either

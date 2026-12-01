@@ -17,6 +17,7 @@ import argparse
 import ast
 import contextlib
 import io
+import os
 import re
 import shlex
 import shutil
@@ -496,6 +497,13 @@ class QuickstartTests(unittest.TestCase):
         return [line for line in lines if line and not line.startswith("#")]
 
     def test_readme_quickstart_runs_and_produces_a_linted_vault(self) -> None:
+        self._check_quickstart([sys.executable, str(CLI)])
+
+    @unittest.skipUnless(os.environ.get("WHYKIT_PUBLISHED_CLI"), "set WHYKIT_PUBLISHED_CLI to the installed PyPI CLI")
+    def test_readme_quickstart_with_published_client(self) -> None:
+        self._check_quickstart([os.environ["WHYKIT_PUBLISHED_CLI"]])
+
+    def _check_quickstart(self, command: list[str]) -> None:
         lines = self._quickstart_lines()
         self.assertEqual(lines[0], "uv tool install whykit")
         with tempfile.TemporaryDirectory() as td:
@@ -504,7 +512,7 @@ class QuickstartTests(unittest.TestCase):
             for line in lines[1:]:
                 self.assertTrue(line.startswith("whykit "), line)
                 argv = shlex.split(line.removeprefix("whykit "))
-                result = subprocess.run([sys.executable, str(CLI), *argv], cwd=td,
+                result = subprocess.run([*command, *argv], cwd=td,
                                         text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=60)
                 self.assertEqual(result.returncode, 0, f"{line}\n{result.stdout}{result.stderr}")
                 outputs.append(result.stdout)

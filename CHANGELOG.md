@@ -9,6 +9,11 @@ CLI and the lint rule codes.
 
 ### Added
 
+- `whykit init --profile gtm` names the existing optional GTM starter.
+
+- `whykit trace D-NNN` takes the decision ID positionally, like `impact`,
+  `backlinks` and `context`; `--decision D-NNN` keeps working.
+
 - The MCP `query` tool accepts `ranking`: `substring` (default, unchanged),
   `auto` (exact phrase first, BM25 over any of its words when the phrase
   matches nothing) or `bm25`. Responses report the ranking used in
@@ -160,9 +165,6 @@ Found by the [field evaluation](docs/field-evaluation.md):
 
 - Add a conservative downgrade check and recovery guidance for the 0.3.4 client;
   neither authorizes a downgrade nor changes the already-published old client.
-
-- `whykit trace D-NNN` takes the decision ID positionally, like `impact`,
-  `backlinks` and `context`; `--decision D-NNN` keeps working.
 
 - Optional `provenance.whykit_impact` declarations describe typed dependencies
   on evidence, claims, decisions and implementation notes. Declarations use a
