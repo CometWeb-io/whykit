@@ -1933,11 +1933,11 @@ def build_parser() -> argparse.ArgumentParser:
     scope_sub = scope.add_subparsers(dest="scope_command", required=True)
     scope_suggest = scope_sub.add_parser(
         "suggest",
-        help="suggest applies_to scopes from Git history",
+        help="suggest applies_to scopes from Git history and explicit decision paths",
         description=(
             "Suggest applies_to patterns for live decisions from the commits that changed the decision "
-            "record or name its D-NNN in the message. A preview unless --write, which only fills in "
-            "decisions that have no scope yet."
+            "record or name its D-NNN in the message. Show paths named in the decision with a quote. "
+            "--write only adds Git-backed patterns to decisions that have no scope yet."
         ),
     )
     scope_suggest.add_argument("decisions", nargs="*", metavar="D-NNN", help="decisions to suggest for (default: every live decision without a scope)")

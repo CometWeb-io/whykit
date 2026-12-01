@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://cometweb.io/schemas/whykit/scope-suggestions.schema.json",
   "title": "WhyKit scope suggestions",
-  "description": "Output of `whykit scope suggest --json`: applies_to patterns suggested from Git history for live decisions, with the commits and files behind each, and the decisions --write updated.",
+  "description": "Output of `whykit scope suggest --json`: Git-backed patterns, quoted paths from live decisions, and the decisions --write updated.",
   "type": "object",
   "required": [
     "contract_version",
@@ -101,6 +101,19 @@
           "skipped_wide_commits": {
             "type": "integer",
             "minimum": 0
+          },
+          "path_suggestions": {
+            "description": "Repository paths named in the decision section, proposed for manual review.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["pattern", "line", "quote"],
+              "properties": {
+                "pattern": {"type": "string", "minLength": 1},
+                "line": {"type": "integer", "minimum": 1},
+                "quote": {"type": "string", "minLength": 1}
+              }
+            }
           },
           "term_suggestions": {
             "description": "Code-looking names from the record's rejected alternatives, proposed as watch_terms for a person to confirm; never written.",

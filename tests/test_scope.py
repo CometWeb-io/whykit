@@ -21,7 +21,7 @@ from _vaults import fill_decision, fresh_vault  # noqa: E402
 
 from whykit import cli  # noqa: E402
 from whykit.review import approve_decision  # noqa: E402
-from whykit.scope import patterns_for  # noqa: E402
+from whykit.scope import explicit_path_suggestions, patterns_for  # noqa: E402
 
 SCOPE_SCHEMA = json.loads((ROOT / "schemas" / "scope-suggestions.schema.json").read_text(encoding="utf-8"))
 AFFECTED_SCHEMA = json.loads((ROOT / "schemas" / "affected-report.schema.json").read_text(encoding="utf-8"))
@@ -44,6 +44,40 @@ class PatternTests(unittest.TestCase):
         suggestions = patterns_for(files)
         self.assertEqual([s["pattern"] for s in suggestions], ["src/payments/**", "Dockerfile", "docs/x/y/z.md"])
         self.assertEqual(suggestions[0]["commits"], 2)
+
+
+class ExplicitPathTests(unittest.TestCase):
+    def suggestions(self, body: str) -> list[dict]:
+        tracked = {"src/web/home.html", "src/web/a", "src/web/a+b.rs", "src/web/report.md"}
+        return explicit_path_suggestions("## Decision\n\n" + body, tracked, {"src", "src/web"})
+
+    def test_only_complete_path_tokens_can_match(self) -> None:
+        for token in ("src/web/*.html", "src/web/[ab].json", "src/web/a+missing.rs",
+                      "src/web/a{a,b}", "src/web/a%20space", "src/web/`home.html`",
+                      "https://example.com/src/web/home.html"):
+            with self.subTest(token=token):
+                self.assertEqual(self.suggestions(f"See {token}."), [])
+        self.assertEqual(
+            [item["pattern"] for item in self.suggestions("Use src/web/a+b.rs and (src/web/home.html).")],
+            ["src/web/a+b.rs", "src/web/home.html"],
+        )
+
+    def test_code_blocks_and_markdown_links_cannot_provide_a_scope(self) -> None:
+        for sample in (
+            "- ```md\n  src/web/home.html\n  ```",
+            "10. ~~~~md\n    `src/web/home.html`\n    ~~~~",
+            "- ```md\n  src/web/home.html",
+            "See [`src/web/home.html`](https://example.com/guide).",
+            "See [file src/web/home.html here](https://example.com/guide).",
+            "See [file src/web/home.html [online]](https://example.com/guide).",
+            "See [`src/web/home.html`][guide].\n\n[guide]: https://example.com/guide",
+            "See ![`src/web/home.html`](https://example.com/image.png).",
+            "[guide]: https://example.com/guide \"src/web/home.html example\"",
+        ):
+            with self.subTest(sample=sample):
+                result = self.suggestions(sample + "\n\nKeep `src/web/report.md` stable.")
+                self.assertEqual([item["pattern"] for item in result], ["src/web/report.md"])
+                self.assertEqual(result[0]["quote"], "Keep `src/web/report.md` stable.")
 
 
 class TermCandidateTests(unittest.TestCase):
@@ -151,6 +185,70 @@ class GitScenarioTests(unittest.TestCase):
         self.assertNotIn("generated/**", [s["pattern"] for s in item["suggestions"]])
         _, wide = self.suggest("--max-files", "100")
         self.assertIn("generated/**", [s["pattern"] for s in wide["decisions"][0]["suggestions"]])
+
+    def test_explicit_decision_paths_show_exact_quotes_and_stay_preview_only(self) -> None:
+        body = (
+            "Use the shared SEO state in `cometweb/seo/ops/`.\n"
+            "Use the existing rule file src/web/home.html.\n"
+            "Keep `docs/Polskie założenia.md` together with it.\n"
+            "Again, `cometweb/seo/ops/`.\n"
+            "<!-- `hidden/notes.md` -->\n"
+            "~~~md\nExample `hidden/code.md`.\n~~~\n"
+            "A URL: https://example.com/hidden/url.md\n"
+            "Ignore `../hidden/outside.md`, `missing/file.md` and `hidden/temp.md`.\n"
+        )
+        self.write("cometweb/seo/ops/experiments.json", "{}\n")
+        self.write("docs/Polskie założenia.md", "rules\n")
+        for name in ("notes", "code", "url", "outside", "alternative"):
+            self.write(f"hidden/{name}.md", "irrelevant\n")
+        self.commit("Add the reference files")
+        self.write("hidden/temp.md", "untracked\n")
+        record = next((self.vault / "06-decisions").glob("d-001-*.md"))
+        original = record.read_text(encoding="utf-8")
+        start = original.index("## Decision\n\n") + len("## Decision\n\n")
+        updated = original[:start] + body + original[start:] + "\n## Other\n\nUse `hidden/alternative.md`.\n"
+        record.write_text(updated, encoding="utf-8")
+
+        code, report = self.suggest("D-001")
+        self.assertEqual(code, 0)
+        paths = report["decisions"][0]["path_suggestions"]
+        self.assertEqual([(item["pattern"], item["quote"]) for item in paths], [
+            ("cometweb/seo/ops/**", "Use the shared SEO state in `cometweb/seo/ops/`."),
+            ("src/web/home.html", "Use the existing rule file src/web/home.html."),
+            ("docs/Polskie założenia.md", "Keep `docs/Polskie założenia.md` together with it."),
+        ])
+        for item in paths:
+            self.assertEqual(updated.splitlines()[item["line"] - 1], item["quote"])
+        self.assertEqual(record.read_text(encoding="utf-8"), updated)
+        _, out, _ = call("scope", "suggest", "--root", str(self.vault), "--repo", str(self.repo), "D-001")
+        self.assertIn("Use the shared SEO state in `cometweb/seo/ops/`.", out)
+        _, write = self.suggest("D-001", "--write")
+        self.assertEqual(write["written"], ["D-001"])
+        self.assertNotIn("cometweb/seo/ops/**", record.read_text(encoding="utf-8"))
+
+    def test_explicit_scope_without_history_quotes_only_visible_content(self) -> None:
+        root = str(self.vault)
+        code, out, err = call("new", "--root", root, "decision", "Homepage canonical tags",
+                              "--owner", "Web", "--status", "draft", "--source", "E-001")
+        self.assertEqual(code, 0, out + err)
+        record = next((self.vault / "06-decisions").glob("d-002-*.md"))
+        original = record.read_text(encoding="utf-8")
+        updated = original.replace("## Decision\n\n",
+                                   "## Decyzja\n\n<!-- invisible --> Keep `src/web/home.html` stable.\n", 1)
+        record.write_text(updated, encoding="utf-8")
+
+        code, report = self.suggest("D-002", "--write")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["summary"]["with_suggestions"], 1)
+        item = report["decisions"][0]
+        self.assertEqual(item["commits"], 0)
+        self.assertEqual(item["suggestions"], [])
+        self.assertEqual(item["path_suggestions"], [{
+            "pattern": "src/web/home.html", "quote": "`src/web/home.html`",
+            "line": updated.splitlines().index("<!-- invisible --> Keep `src/web/home.html` stable.") + 1,
+        }])
+        self.assertEqual(report["written"], [])
+        self.assertEqual(record.read_text(encoding="utf-8"), updated)
 
     def test_unknown_decision_is_not_found(self) -> None:
         code, report = self.suggest("D-999")
