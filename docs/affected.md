@@ -71,12 +71,22 @@ as `Fuse.js` and package names such as `date-fns`. Prose options ("Monolith"),
 licence names and dates are skipped. These are shown as `watch term?` lines and
 never written; in the field evaluation about five in seven were plausible.
 
-Each pattern lists the commits and files behind it. Commits that change more
-than `--max-files` files (default 25: imports, formatting sweeps, mass
+Paths named in a decision's `## Decision` or `## Decyzja` section can supply
+scope even without Git history for that decision. Name paths relative to the
+repository root. Use inline code for filenames containing spaces or for
+single names such as `Dockerfile`. Files must be tracked by Git. A directory
+with tracked files becomes a recursive pattern such as `src/payments/**`.
+The scan ignores Markdown links and examples in code blocks.
+The `path?` lines show the quote and its line number in the decision.
+The same information is in `path_suggestions` in JSON. Add a path pattern
+to `applies_to` after reviewing the quote.
+
+Each Git-backed pattern lists the commits and files behind it. Commits that
+change more than `--max-files` files (default 25: imports, formatting sweeps, mass
 renames) are ignored and counted, because in field testing they were noise. Files in two or more
 places under the same two-level directory become `dir/**`; a lone file stays
 exact; lock files and changelogs are ignored. A suggestion is evidence for a
-person to confirm, not a verdict. `--write` adds the patterns only to
+person to confirm, not a verdict. `--write` adds Git-backed patterns only to
 decisions that have no `applies_to` yet, and `--min-commits` drops weakly
 supported ones. Commit messages must name the exact ID: `D-0010` and `XD-001`
 do not match `D-001`.

@@ -1,4 +1,4 @@
-"""Suggest ``applies_to`` scopes for decisions from Git history.
+"""Suggest ``applies_to`` scopes from Git history and paths named in decisions.
 
 Writing scopes by hand is the chore that keeps ``whykit affected`` from being
 useful on day one. The repository already knows a lot: the commits that
@@ -7,24 +7,113 @@ the commits whose message names the decision (``D-007``), which is what
 ``whykit connect`` asks agents to write. The files those commits changed,
 outside the vault, are the code the decision has travelled with.
 
-The suggestion is evidence, not a verdict: every pattern lists the commits and
-files behind it, a person confirms it, and ``--write`` only fills in decisions
-that have no scope yet. Writing ``applies_to`` is allowed on an approved
-decision; it is routing metadata outside the reasoning and the approval hash.
+Each suggestion has an explanation. Git-backed patterns list the commits and
+files behind them. Paths in decision text are quoted for manual review.
+``--write`` uses Git-backed patterns to fill in decisions that have no scope.
+Writing ``applies_to`` is allowed on an approved decision because it is routing
+metadata outside the reasoning and the approval hash.
 """
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from collections import defaultdict
-from pathlib import Path
+from collections.abc import Iterator
+from pathlib import Path, PurePosixPath
 
-from .affected import NOISE_FILES as NOISE, AffectedError, _git, declared_scope, glob_match
+from .affected import NOISE_FILES as NOISE, AffectedError, _git, declared_scope, glob_match, pattern_problem
+from .markdown_code import mask_code
+from .placeholders import split_sections
 
 MAX_COMMITS = 200
 MAX_PATTERNS = 8
 # Field data: initial imports, formatting sweeps and mass renames touch hundreds
 # of files and say nothing about one decision. Skip commits wider than this.
 DEFAULT_MAX_FILES = 25
+
+_BARE_TOKEN = re.compile(r"\S+")
+_BRACKET = re.compile(r"\\.|[\[\]]")
+_INLINE_DESTINATION = re.compile(r"\((?:[^()\[\\]|\\.|\([^()\[\]\\]*\))*\)")
+_LINK_DEFINITION = re.compile(r"^ {0,3}\[[^\[\]]+\]:")
+
+
+def _link_spans(line: str) -> Iterator[tuple[int, int]]:
+    """Bracketed labels (including nested labels), with their inline destinations."""
+    depth = 0
+    end = 0
+    for token in _BRACKET.finditer(line):
+        if token.start() < end:
+            continue
+        if token[0] == "[":
+            if not depth:
+                start = token.start()
+            depth += 1
+        elif token[0] == "]" and depth:
+            depth -= 1
+            if not depth:
+                destination = _INLINE_DESTINATION.match(line, token.end())
+                end = destination.end() if destination else token.end()
+                yield start, end
+
+
+def explicit_path_suggestions(text: str, tracked: set[str], directories: set[str]) -> list[dict]:
+    """Quote literal Git paths from the Decision section, outside fenced code and comments."""
+    inline_spans: list[tuple[int, int]] = []
+    prose = mask_code(text, inline_spans=inline_spans, list_fences=True).split("\n")
+    original = text.split("\n")
+    starts = [0, *(match.end() for match in re.finditer("\n", text))]
+    inline_by_line: dict[int, list[tuple[int, str, str]]] = defaultdict(list)
+    for left, right in inline_spans:
+        line = bisect_right(starts, left) - 1
+        token = text[left:right]
+        if "\n" not in token:
+            inline_by_line[line].append((left - starts[line], token.strip("`").strip(), token))
+
+    visible = mask_code(text, keep_code=True, list_fences=True).split("\n")
+    suggestions: dict[str, dict] = {}
+    for heading, start, end in split_sections(prose):
+        if heading.casefold() not in {"decision", "decyzja"}:
+            continue
+        for line in range(start, end):
+            row = prose[line]
+            if (original[line].startswith(("    ", "\t")) or row.lstrip().startswith((">", "#"))
+                    or _LINK_DEFINITION.match(row)):
+                continue
+            bare = [(match.start(), match[0], match[0]) for match in _BARE_TOKEN.finditer(original[line])
+                    if "/" in match[0] and row[match.start():match.end()] == match[0]]
+            links = _link_spans(row)
+            link = next(links, None)
+            for column, value, token in sorted([*inline_by_line.get(line, []), *bare]):
+                while link and link[1] <= column:
+                    link = next(links, None)
+                if link and link[0] < column + len(token):
+                    continue
+                path = value.removeprefix("./").rstrip("/")
+                if value == token and path not in tracked and path not in directories:
+                    if value[-1] in ".,;":
+                        value = value[:-1]
+                    if value.startswith("(") and value.endswith(")"):
+                        value = value[1:-1]
+                    path = value.removeprefix("./").rstrip("/")
+                if pattern_problem(path) or not path.isprintable() or any(char in path for char in '*?[]`:"'):
+                    continue
+                if path in directories:
+                    pattern = f"{path}/**"
+                elif path in tracked and not value.endswith("/"):
+                    pattern = path
+                else:
+                    continue
+                quote = token
+                if visible[line] == original[line]:
+                    excerpt_start = max(0, column - 100)
+                    excerpt_end = column + len(token) + 100
+                    quote = original[line][excerpt_start:excerpt_end].strip()
+                suggestions.setdefault(pattern, {"pattern": pattern, "line": line + 1, "quote": quote})
+                if len(suggestions) == MAX_PATTERNS:
+                    return list(suggestions.values())
+    return list(suggestions.values())
+
+
 def _log_records(repo: Path, *args: str) -> list[tuple[str, str, list[str]]]:
     """``(commit, message, files)`` from one ``git log`` pass, newest first."""
     raw = _git(repo, "log", "--no-renames", "--format=%x1e%H%x1f%B%x1f", "--name-only", *args)
@@ -175,6 +264,11 @@ def suggest_scopes(root: Path, repo: Path, decision_ids: list[str] | None, *, in
             relative = vault.relative(note.path)
             record_paths[did] = (Path(prefix) / relative).as_posix() if prefix != "." else relative
     history = history_index(repo, record_paths)
+    tracked = set(tracked_files(repo)) if selected else set()
+    if prefix not in {None, "."}:
+        tracked = {path for path in tracked if path != prefix and not path.startswith(prefix + "/")}
+    directories = {parent.as_posix() for path in tracked for parent in PurePosixPath(path).parents
+                   if parent != PurePosixPath(".")}
 
     results: list[dict] = []
     for did in selected:
@@ -208,6 +302,7 @@ def suggest_scopes(root: Path, repo: Path, decision_ids: list[str] | None, *, in
             "commits": len(commits),
             "skipped_wide_commits": skipped,
             "suggestions": suggestions,
+            "path_suggestions": explicit_path_suggestions(note.text, tracked, directories),
             "term_suggestions": terms,
         })
     return {
@@ -217,7 +312,7 @@ def suggest_scopes(root: Path, repo: Path, decision_ids: list[str] | None, *, in
         "decisions": results,
         "summary": {
             "decisions": len(results),
-            "with_suggestions": sum(1 for item in results if item["suggestions"]),
+            "with_suggestions": sum(1 for item in results if item["suggestions"] or item["path_suggestions"]),
             "without_history": sum(1 for item in results if not item["commits"]),
         },
         "written": [],
@@ -259,7 +354,7 @@ def render_text(report: dict) -> str:
             lines.append(f"      current: {', '.join(item['current_scope'])}")
         if item.get("skipped_wide_commits"):
             lines.append(f"      ignored {item['skipped_wide_commits']} wide commit(s) (sweeps, imports, mass renames)")
-        if not item["suggestions"]:
+        if not item["suggestions"] and not item.get("path_suggestions"):
             lines.append("      no history: no commit changed this record or named "
                          f"{item['decision_id']} in its message")
         for term in item.get("term_suggestions", []):
@@ -268,10 +363,14 @@ def render_text(report: dict) -> str:
             covered = " (already covered)" if suggestion["already_covered"] else ""
             lines.append(f"      {suggestion['pattern']:<32} {suggestion['commits']} commit(s), "
                          f"{suggestion['file_count']} file(s){covered}")
+        for suggestion in item.get("path_suggestions", []):
+            lines.append(f"      path? {suggestion['pattern']} (line {suggestion['line']}): {suggestion['quote']!r}")
     if report["written"]:
         lines.append(f"  wrote applies_to to {', '.join(report['written'])}")
     elif any(item["suggestions"] and not item["current_scope"] for item in report["decisions"]):
         lines.append("  Review the patterns, then run again with --write to add them to decisions without a scope.")
+    if any(item.get("path_suggestions") for item in report["decisions"]):
+        lines.append("  Add confirmed path suggestions to applies_to by hand.")
     return "\n".join(lines)
 
 
