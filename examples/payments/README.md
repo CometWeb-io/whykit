@@ -13,9 +13,10 @@ tags: []
 
 # Harbor payments example vault
 
-A small, fictional payments team keeps its decisions next to its code. Every
-company, person, source and URL here is synthetic, and every note is `public`,
-so the whole vault can be published as an Explorer demo.
+A fictional payments team keeps its decisions next to its code.
+Start with [[notes/ledger-change|the ledger change]] to see why a retired audit
+checklist sends a decision back for review. The Explorer demo includes the
+public portion of this example.
 
 Each decision declares the code it covers with `applies_to`, so
 `whykit affected` can map a change to the decisions it touches:

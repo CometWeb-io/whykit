@@ -427,22 +427,24 @@ def _build_explorer_index(root: Path, *, today: dt.date | None = None) -> tuple[
     decisions = []
     decision_log = index.note_for(root / "06-decisions/decision-log.md")
     for row in decision_log_rows(root, text=decision_log.text if decision_log else ""):
+        decision_id = str(row.get("id") or "")
+        target = str(row.get("record") or "")
+        # Resolve the original wikilink as the linter does. URLs need the ID
+        # of the indexed note, which may have a different spelling.
+        path, _ = index.resolve_link(target) if target else (None, False)
+        record = index.note_for(path) if path is not None else None
+        supersedes = None
+        if record is not None and index.record_decision_id(record) == decision_id:
+            supersedes = str(record.front.get("supersedes") or "") or None
         decisions.append({
-            "id": str(row.get("id") or ""),
+            "id": decision_id,
             "title": str(row.get("title") or ""),
             "date": str(row.get("date") or ""),
             "owner": str(row.get("owner") or ""),
             "status": str(row.get("status") or ""),
-            "recordId": str(row.get("record") or ""),
+            "recordId": strip_markdown_suffix(index.relative(record.path)) if record else target,
+            "supersedes": supersedes,
         })
-    # Attach supersedes / supersededBy from decision documents.
-    by_decision = {doc["decisionId"]: doc for doc in docs if doc.get("decisionId")}
-    for row in decisions:
-        doc = by_decision.get(row["id"])
-        if doc:
-            row["supersedes"] = doc.get("supersedes")
-            if not row.get("recordId"):
-                row["recordId"] = doc["id"]
     effective = index.effective_successors()
     logged_ids = {row["id"] for row in decisions}
     for row in decisions:

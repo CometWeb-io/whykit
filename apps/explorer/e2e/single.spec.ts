@@ -12,6 +12,19 @@ const BUILD = resolve(import.meta.dirname, ".build/single");
 const FILE = pathToFileURL(join(BUILD, "index.html")).href;
 const html = () => readFileSync(join(BUILD, "index.html"), "utf8");
 
+test("a broken log link cannot take the reader to an unrelated note", async ({ page }) => {
+  const url = pathToFileURL(resolve(BUILD, "../invalid-decision/index.html")).href;
+  for (const view of ["home", "decisions"]) {
+    await page.goto(url + "#view=" + view);
+    await expect(page.getByRole("button", { name: /Decision with missing record/ })).toBeDisabled();
+    await expect(page.locator("main")).toContainText("Decision record unavailable");
+  }
+  await page.goto(url + "#view=timeline");
+  await expect(page.locator("main")).toContainText("Decision with missing record");
+  await expect(page.locator("main")).toContainText("Decision record unavailable");
+  await expect(page.getByRole("link", { name: /Decision with missing record/ })).toHaveCount(0);
+});
+
 /** Collect CSP violations and every request that is not this one file. */
 async function watch(page: Page): Promise<{ violations: () => Promise<string[]>; requests: string[]; errors: string[] }> {
   const requests: string[] = [];

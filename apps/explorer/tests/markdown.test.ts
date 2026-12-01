@@ -17,6 +17,12 @@ test("wikilinks in code are not graph edges", () => {
   assert.deepEqual(extractWikilinks(body), ["Alpha", "Beta", "Alpha"]);
 });
 
+test("external URLs are skipped while local http-prefixed slugs and escaped aliases resolve", () => {
+  const wiki = "[[http-runbook\\|Runbook]]";
+  assert.deepEqual(parseInline(wiki), [{ t: "wiki", target: "http-runbook", label: "Runbook" }]);
+  assert.deepEqual(extractWikilinks(`${wiki} [[https://example.com/http-runbook]] [[http://example.com/runbook]]`), ["http-runbook"]);
+});
+
 test("unsafe link schemes stay links the renderer can refuse", () => {
   const [node] = parseInline("[x](javascript:alert(1))");
   assert.equal(node?.t, "link");

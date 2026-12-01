@@ -54,18 +54,23 @@ test("graph selection and workstream are in the URL and survive a reload", async
 test("graph labels use the width they have and tooltips carry the full title", async ({ page }) => {
   await open(page, "#view=graph");
   const labels = await page.locator("svg g.graph-node").evaluateAll(els => els.map(el => ({
-    title: el.getAttribute("aria-label")?.replace(/, \d+ links?$/, "") ?? "",
-    tooltip: el.querySelector("title")?.textContent ?? "",
+    title: el.querySelector("title")?.textContent?.split("\n")[0] ?? "",
+    name: el.getAttribute("aria-label") ?? "",
+    description: el.querySelector("desc")?.textContent ?? "",
     lines: [...el.querySelectorAll("tspan")].map(t => ({ text: t.textContent ?? "", width: (t as SVGTextContentElement).getComputedTextLength() })),
   })));
   let longShownWhole = 0;
-  for (const { title, tooltip, lines } of labels) {
-    expect(tooltip.startsWith(title)).toBe(true);
+  for (const { title, name, description, lines } of labels) {
     expect(lines.length).toBeLessThanOrEqual(2);
     for (const line of lines) expect(line.width, line.text).toBeLessThanOrEqual(NODE_W - 18 + 0.5);
     const shown = lines.map(l => l.text).join(" ");
-    if (shown.endsWith("…")) expect(title.replace(/\s+/g, " ").startsWith(shown.slice(0, -1).trimEnd()), shown).toBe(true);
-    else expect(shown).toBe(title.trim().replace(/\s+/g, " "));
+    expect(name).toBe(shown);
+    if (shown.endsWith("…")) {
+      expect(title.replace(/\s+/g, " ").startsWith(shown.slice(0, -1).trimEnd()), shown).toBe(true);
+      expect(description).toContain(title);
+    } else {
+      expect(shown).toBe(title.trim().replace(/\s+/g, " "));
+    }
     if (title.length > 26 && !shown.endsWith("…")) longShownWhole++;
   }
   // The old fixed 25-character cut truncated every one of these.

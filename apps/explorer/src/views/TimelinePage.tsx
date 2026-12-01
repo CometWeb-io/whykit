@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useState } from "react";
-import { vault, resolveDoc } from "../lib/vault.ts";
+import { vault, documentForId } from "../lib/vault.ts";
 import { hrefFor, type Params } from "../lib/route.ts";
 import { axisLabels, daysBetween, decisionTimeline, filterTimeline, isoDay, sortTimeline, startOfDay, timelineFacets, timelineScale, type TimelineEntry, type TimelineSort } from "../lib/timeline.ts";
 import { setParams } from "../nav.ts";
@@ -40,7 +40,7 @@ export function TimelinePage({ params }: { params: Params }) {
   const status = params.status ?? "", owner = params.owner ?? "", tag = params.tag ?? "";
   const sort: TimelineSort = params.sort === "oldest" ? "oldest" : "newest";
   const today = startOfDay(new Date());
-  const entries = useMemo(() => decisionTimeline(vault.decisions, resolveDoc), []);
+  const entries = useMemo(() => decisionTimeline(vault.decisions, documentForId), []);
   const facets = useMemo(() => timelineFacets(entries), [entries]);
   const scale = useMemo(() => timelineScale(entries, today), [entries, today]);
   const rows = useMemo(() => sortTimeline(filterTimeline(entries, { status, owner, tag }), sort), [entries, status, owner, tag, sort]);
@@ -65,11 +65,12 @@ export function TimelinePage({ params }: { params: Params }) {
           <ol aria-label="Decisions over time">{rows.slice(0, limit).map(e => {
             const left = scale && e.start !== null ? scale.pos(e.start) : null;
             const right = scale ? scale.pos(e.end ?? (e.superseded ? e.start ?? today : Math.max(today, e.start ?? today))) : null;
+            const heading = <><span className="mono decision-id">{e.row.id}</span> {e.row.title}</>;
             return <li key={e.row.id} className="lifespan">
               <div className="lifespan-text">
-                <a href={hrefFor("doc", e.doc?.id ?? e.row.recordId)}><span className="mono decision-id">{e.row.id}</span> {e.row.title}</a>
+                {e.row.recordId ? <a href={hrefFor("doc", e.row.recordId)}>{heading}</a> : <strong>{heading}</strong>}
                 <span className="lifespan-meta"><StatusBadge status={e.row.status}/><span>{period(e, today)}</span></span>
-                <span className="lifespan-meta muted">{e.row.owner || "No owner"}{e.successor ? <> · superseded by <a href={hrefFor("doc", e.successor.recordId)}>{e.successor.id}</a></> : null}{e.tags.length ? ` · ${e.tags.join(", ")}` : ""}</span>
+                <span className="lifespan-meta muted">{e.row.owner || "No owner"}{e.successor ? <> · superseded by {e.successor.recordId ? <a href={hrefFor("doc", e.successor.recordId)}>{e.successor.id}</a> : e.successor.id}</> : null}{e.tags.length ? ` · ${e.tags.join(", ")}` : ""}{!e.row.recordId ? " · Decision record unavailable" : ""}</span>
               </div>
               <div className="lifespan-track" aria-hidden="true">
                 {left !== null && right !== null ? <span className={barClass(e)} style={{ left: `${left}%`, width: `max(6px, ${Math.max(0, right - left)}%)` }}/> : null}

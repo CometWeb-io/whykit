@@ -14,32 +14,76 @@ export function reviewCues(body: string): number {
  * Derive every lookup the Explorer needs from the generated index in one pass.
  * Kept free of the bundled JSON import so it can be tested against fixtures.
  */
-export function createVaultModel(vault: VaultIndex) {
-  const docs = vault.docs;
+export function createVaultModel(index: VaultIndex) {
+  const docs = index.docs;
   // Bodies arrive with the index (tests, older builds) or later as a chunk.
   const bodies = new Map<string, string>();
   for (const d of docs) if (typeof d.body === "string") bodies.set(d.id, d.body);
   let complete = bodies.size === docs.length;
-  const byId = new Map(docs.map(d => [d.id.toLowerCase(), d]));
-  const aliases = new Map<string, VaultDoc[]>();
+  const byId = new Map(docs.map(doc => [doc.id, doc]));
+  const foldedIds = new Map<string, VaultDoc | null>();
+  const aliases = new Map<string, VaultDoc | null>();
+  const records = new Map<string, string | null>();
+  // Keep collisions unresolved. An alias repeated on the same note is still unique.
+  function addKey(index: Map<string, VaultDoc | null>, key: string, doc: VaultDoc) {
+    const folded = foldText(key);
+    const prev = index.get(folded);
+    index.set(folded, prev === undefined || prev === doc ? doc : null);
+  }
   for (const d of docs) {
+    addKey(foldedIds, d.id, d);
+    if (d.decisionId) records.set(d.decisionId, records.has(d.decisionId) ? null : d.id);
     for (const key of [d.id.split("/").at(-1) || d.id, ...d.aliases]) {
-      const k = key.toLowerCase();
-      const list = aliases.get(k);
-      if (list) list.push(d);
-      else aliases.set(k, [d]);
+      addKey(aliases, key, d);
     }
+  }
+  // Keep the exporter’s choice. For older indexes, resolve the raw wikilink
+  // before falling back to a unique document with the same decision ID.
+  const decisions = index.decisions.map(row => {
+    const exact = byId.get(row.recordId);
+    if (exact?.decisionId === row.id) return row;
+    const linked = resolveDoc(row.recordId);
+    const recordId = linked?.decisionId === row.id ? linked.id : records.get(row.id);
+    if (recordId) return { ...row, recordId };
+    return exact ? { ...row, recordId: "" } : row;
+  });
+  const vault = { ...index, decisions };
+
+  function exactPath(path: string, folded = foldText(path)) {
+    return byId.get(path) ?? foldedIds.get(folded);
   }
 
   function resolveDoc(target: string): VaultDoc | undefined {
-    const clean = target.trim().replace(/^\//, "").replace(/\.md$/, "");
-    const direct = byId.get(clean.toLowerCase());
-    if (direct) return direct;
-    const stem = clean.split("/").at(-1)?.toLowerCase() || clean.toLowerCase();
-    const hits = aliases.get(stem) || [];
-    // An alias shared by several notes is ambiguous; guessing would draw a
-    // link the linter rejects, so it stays unresolved.
-    return new Set(hits).size === 1 ? hits[0] : undefined;
+    const clean = target.trim().replaceAll("\\", "/").replace(/^\/+/, "").replace(/\.md$/i, "");
+    if (!clean || /^https?:\/\//i.test(clean) || clean.split("/").includes("..")) return undefined;
+    const folded = foldText(clean);
+    const direct = exactPath(clean, folded);
+    if (direct !== undefined) return direct ?? undefined;
+    return aliases.get(folded.split("/").at(-1)!) ?? undefined;
+  }
+
+  /** Ordinary Markdown resolves from the note's folder, with no basename fallback. */
+  function resolveMarkdownLink(sourceId: string, href: string): VaultDoc | undefined {
+    const raw = href.trim();
+    const destination = raw.match(/^<([^>]+)>/)?.[1] ?? raw.split(/\s+/, 1)[0]!;
+    let path: string;
+    try {
+      path = decodeURIComponent(destination.split(/[?#]/, 1)[0]!);
+    } catch {
+      return undefined;
+    }
+    if (!/\.md$/i.test(path) || path.startsWith("//") || /^[a-z][a-z\d+.-]*:/i.test(path)) return undefined;
+    const parts = path.startsWith("/") ? [] : sourceId.split("/").slice(0, -1);
+    for (const part of path.split("/")) {
+      if (!part || part === ".") continue;
+      if (part === "..") {
+        if (!parts.length) return undefined;
+        parts.pop();
+      } else {
+        parts.push(part);
+      }
+    }
+    return exactPath(parts.join("/").replace(/\.md$/i, "")) ?? undefined;
   }
 
   // Resolve the graph once; per-query reparsing is quadratic on real vaults.
@@ -181,7 +225,9 @@ export function createVaultModel(vault: VaultIndex) {
   return {
     vault,
     docs,
+    documentForId: (id: string) => byId.get(id),
     resolveDoc,
+    resolveMarkdownLink,
     successorFor,
     searchDocs,
     attachBodies,

@@ -7,6 +7,8 @@ const overrides = new Map<number, string>(exceptions.split(";").map(pair => {
   return [parseInt(key!, 16), String.fromCodePoint(...value!.split(" ").map(n => parseInt(n, 16)))];
 }));
 export function foldText(value: string): string {
+  // ASCII is already normalized and its case fold is ordinary lowercase.
+  if (!/\P{ASCII}/u.test(value)) return value.toLowerCase();
   let result = "";
   for (const c of value.normalize("NFC")) {
     const cp = c.codePointAt(0)!;

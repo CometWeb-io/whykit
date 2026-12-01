@@ -47,3 +47,4 @@ apps/explorer/playwright-report/
 
 # GitHub Pages landing page build output (scripts/build-site.sh)
 _site/
+._site.whykit-build/
