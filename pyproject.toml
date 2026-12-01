@@ -56,7 +56,7 @@ dev = [
 # CycloneDX SBOM generator (`cyclonedx-py`). Kept out of `dev` so a normal
 # contributor sync stays small; CI's package job opts in with --only-group dist.
 dist = [
-  "cyclonedx-bom==7.5.0",
+  "cyclonedx-bom==9.0.0",
   "twine==7.0.0",
 ]
 
