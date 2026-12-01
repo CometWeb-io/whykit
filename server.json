@@ -8,19 +8,19 @@
     "source": "github"
   },
   "websiteUrl": "https://whykit.cometweb.io/",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "whykit",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "runtimeHint": "uvx",
       "runtimeArguments": [
         {
           "type": "named",
           "name": "--from",
-          "value": "whykit[mcp]==0.6.0"
+          "value": "whykit[mcp]==0.6.1"
         },
         {
           "type": "positional",

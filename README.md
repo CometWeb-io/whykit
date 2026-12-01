@@ -29,8 +29,8 @@ something that was deliberate.
 
 </div>
 
-Source version **0.6.0** improves how WhyKit finds decisions affected by a Git
-change, including when a file moves or a line is removed. See the
+Source version **0.6.1** helps you set up decision scopes from paths already
+named in your decisions. See the
 [changelog](CHANGELOG.md) for details and the [PyPI page](https://pypi.org/project/whykit/)
 for the latest published package.
 
@@ -73,7 +73,8 @@ also identifies files and decisions without a matching scope.
 - **Changes** are mapped to decisions by `whykit affected`, locally, in CI and
   by agents, with review signals for retired, missing, stale or changed
   sources (including source files the change itself modifies) and overdue or
-  failed reviews. Scopes can be suggested from Git history.
+  failed reviews. WhyKit can suggest scopes from Git history and from paths
+  named in the decision.
 - **Agents** read the same files through a read-only MCP server, and
   `whykit connect` tells them to ask before they edit.
 
@@ -130,14 +131,18 @@ whykit affected --root my-ledger --files src/payments/ledger.py   # before you e
 whykit affected --root my-ledger --base "$(git merge-base origin/main HEAD)" --format markdown
 ```
 
-Don't want to write scopes by hand? Let Git suggest them from the commits that
-changed each decision or name it in their message, then confirm:
+Use `scope suggest` to find candidate files without starting from scratch:
 
 ```bash
 whykit scope suggest --root my-ledger            # preview
-whykit scope suggest --root my-ledger --write    # fill in decisions without a scope
+whykit scope suggest --root my-ledger --write    # apply Git-backed suggestions
 whykit scope check --root my-ledger --strict     # in CI: fail when a scope points at code that moved
 ```
+
+If the decision names a tracked file such as `src/payments/ledger.py`,
+WhyKit shows the path and quotes the line that mentions it. Review that
+quote before adding the path to `applies_to`. `--write` uses only suggestions
+backed by commits.
 
 A source kept in the repository (a benchmark, a spec) counts too: when a pull
 request modifies it, every decision citing it is flagged.

@@ -7,6 +7,16 @@ CLI and the lint rule codes.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-01
+
+### Added
+
+- `whykit scope suggest` previews scopes for tracked paths named in a
+  decision, even without commits that mention it. Each suggestion includes
+  the quote and line number. Markdown links and fenced code are ignored.
+  JSON output exposes these previews as `path_suggestions`. `--write` still
+  applies only Git-backed scope suggestions.
+
 ## [0.6.0] - 2026-12-01
 
 ### Added
@@ -1300,7 +1310,8 @@ Initial implementation. No package was published under this version.
   rules and common secret leaks.
 - JSON Schemas, a worked example vault, and an optional local Explorer.
 
-[Unreleased]: https://github.com/CometWeb-io/whykit/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/CometWeb-io/whykit/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/CometWeb-io/whykit/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/CometWeb-io/whykit/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/CometWeb-io/whykit/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/CometWeb-io/whykit/compare/v0.4.0...v0.5.0
