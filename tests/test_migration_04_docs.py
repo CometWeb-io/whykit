@@ -70,14 +70,15 @@ class MigrationGuideTests(unittest.TestCase):
     @unittest.skipUnless(OLD, "set WHYKIT_034 to an installed 0.3.4 CLI")
     def test_guide_upgrade_then_restore_real_034_with_git_history(self) -> None:
         assert OLD is not None
-        self.assertEqual(run([OLD, "--version"]).stdout.strip(), "whykit 0.3.4")
+        env = {key: value for key, value in os.environ.items() if key not in {"PYTHONPATH", "PYTHONHOME"}}
+        self.assertEqual(run([OLD, "--version"], env=env).stdout.strip(), "whykit 0.3.4")
         requested = os.environ.get("WHYKIT_MIGRATION_CLIENT")
         selected = Path(requested) if requested else NEW
         supported = r"^whykit 0\.[45]\."
         hint = "set WHYKIT_MIGRATION_CLIENT to the installed 0.4 or 0.5 CLI"
         if not requested and not selected.is_file():
             self.skipTest(hint)
-        version = run([str(selected), "--version"]).stdout.strip()
+        version = run([str(selected), "--version"], env=env).stdout.strip()
         if not requested and not re.match(supported, version):
             self.skipTest(f"{version} is outside this migration guide; {hint}")
         self.assertRegex(version, supported, hint)
@@ -87,7 +88,7 @@ class MigrationGuideTests(unittest.TestCase):
         script += ('"$NEW_WHYKIT" review record D-001 --root "$RESTORED" '
                    '--reviewer "Example Reviewer" --outcome confirmed --today 2026-09-18 --json\n')
         script += self.block(2, OLD) + self.block(3, OLD)
-        result = subprocess.run(["bash", "--noprofile", "--norc", "-c", script],
+        result = subprocess.run(["bash", "--noprofile", "--norc", "-c", script], env=env,
                                 text=True, capture_output=True, timeout=120)
         self.assertEqual(result.returncode, 0, result.stdout + "\n" + result.stderr)
         self.assertIn('"verdict": "review_required"', result.stdout)
