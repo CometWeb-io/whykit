@@ -19,25 +19,25 @@
     "e2e": "npm run e2e:build && playwright test"
   },
   "dependencies": {
-    "lucide-react": "^1.77.0",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "lucide-react": "^1.79.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.13.0",
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^9.39.5",
-    "@playwright/test": "^1.63.0",
+    "@playwright/test": "^1.65.1",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.1.1",
+    "@vitejs/plugin-react": "^6.3.0",
     "eslint": "^9.39.5",
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "globals": "^17.13.0",
+    "globals": "^17.14.0",
     "typescript": "~5.9.0",
-    "typescript-eslint": "^8.71.0",
-    "vite": "^8.3.2"
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.3.8"
   },
   "engines": {
     "node": ">=22.18"
