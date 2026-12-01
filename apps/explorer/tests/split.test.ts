@@ -30,6 +30,21 @@ test("the summary resolves links exactly as the full index does", () => {
   assert.deepEqual(summary.docs.find(d => d.id === "a/two")?.links, [0]);
 });
 
+test("full and split graphs retain Unicode aliases and http-prefixed note names", () => {
+  const source = index([
+    doc("notes/change", { body: "[[STRASSE]] [[http-runbook\\|runbook]] [[https://example.com/http-runbook]]" }),
+    doc("notes/road", { aliases: ["Straße"] }),
+    doc("notes/http-runbook"),
+  ]);
+  for (const payload of [source, splitIndex(source).summary]) {
+    const model = createVaultModel(payload);
+    const [change, road, runbook] = payload.docs;
+    assert.deepEqual(model.linksFor(change!), [road, runbook]);
+    assert.deepEqual(model.backlinksFor(road!), [change]);
+    assert.deepEqual(model.backlinksFor(runbook!), [change]);
+  }
+});
+
 test("review cues are counted at split time", () => {
   assert.equal(reviewCues("## Open questions\nNeeds verification, needs verification"), 3);
   const { summary } = splitIndex(full());

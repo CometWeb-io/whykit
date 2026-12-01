@@ -127,14 +127,27 @@ python3 scripts/eval_affected.py /path/to/repo --root decisions --json
 
 ## `build-site.sh`
 
-Assembles the GitHub Pages landing page from `site/` into one directory
-(default `_site/`, which Git ignores) and adds `.nojekyll`. With
-`WHYKIT_SITE_DEMO=1` it also builds the Explorer from `examples/payments`, a
-synthetic vault whose every note is public, into `demo/`; that needs Node.js
-22+ and `npm ci --prefix apps/explorer` first. The Explorer's default build
-refuses any non-public note, so the demo cannot publish a private vault. The
+The shell wrapper calls `build_site.py` (Python 3.11+). The builder copies
+`site/` to a new directory (default `_site/`) and adds `.nojekyll`. On repeat
+builds it replaces only empty directories or a previous build whose contents
+still match its marker. If the destination contains your files or local edits,
+choose a fresh output directory. A failed Explorer build leaves the old site
+available. If the process stops during replacement, rerun the same command
+to recover the previous site from the sibling `.<output-name>.whykit-build/`
+directory before building again. If both copies exist and either has edits,
+the builder preserves both and prints where to find the previous site.
+The builder clears interrupted work from its own `scratch/` subdirectory
+while holding the output lock. An existing nonempty state directory without
+the builder's ownership marker is preserved and the build stops.
+With `WHYKIT_SITE_DEMO=1` it builds `demo/` from the public export
+of the synthetic `examples/payments` vault. The export filters private notes
+and their dependents. The demo build uses temporary index and output directories
+and reuses the Explorer's installed dependencies. It requires Node.js 22.18+
+and `npm ci --prefix apps/explorer`. The
 `pages.yml` workflow runs it with the demo on pushes to `main` that touch the
-site, the Explorer, the example or the package.
+site, the Explorer, the example or the package. Before uploading `_site`, it
+opens the assembled demo in desktop and mobile Chromium and follows the
+example through to its replacement evidence.
 
 ```bash
 bash scripts/build-site.sh /tmp/whykit-site

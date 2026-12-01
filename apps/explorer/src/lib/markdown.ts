@@ -18,7 +18,8 @@ export type MdBlock =
   | { t: "hr" }
   | { t: "quote"; children: MdInline[][] };
 
-const WIKI = /\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|([^\]]*))?\]\]/;
+// The vault parser accepts Obsidian's escaped alias pipe inside Markdown tables.
+const WIKI = /\[\[([^[\]|#\r\n]+?)\\?(?:#[^[\]|\r\n]+)?(?:\|([^[\]\r\n]*))?\]\]/;
 const LINK = /\[([^\]]+)\]\(([^)]+)\)/;
 
 export function parseInline(input: string): MdInline[] {
@@ -253,11 +254,9 @@ export function parseMarkdown(src: string): MdBlock[] {
 export function extractWikilinks(src: string): string[] {
   const masked = maskMarkdownCode(src);
   const out: string[] = [];
-  const re = /\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]*)?\]\]/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(masked))) {
+  for (const m of masked.matchAll(new RegExp(WIKI.source, "g"))) {
     const t = m[1]!.trim();
-    if (t && !t.startsWith("http")) out.push(t);
+    if (t && !t.startsWith("http://") && !t.startsWith("https://")) out.push(t);
   }
   return out;
 }

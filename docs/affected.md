@@ -27,6 +27,9 @@ whykit new decision "Store money as integer cents" \
   --owner Payments --status draft --source E-001 --applies-to 'src/payments/**'
 ```
 
+The scope is saved on the draft. It takes effect in the report after you
+[approve the decision](guide.md#approve-a-decision).
+
 | Pattern | Matches |
 |---|---|
 | `src/payments/**` | everything below `src/payments/` |

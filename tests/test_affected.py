@@ -5,6 +5,7 @@ import contextlib
 import io
 import datetime
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -709,16 +710,31 @@ class ReadmeDemoTests(unittest.TestCase):
         import re
         import shlex
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        block = re.search(r"```console\n\$ (whykit affected .*?)\n(WhyKit affected .*?)```", readme, re.S)
+        block = re.search(
+            r"```bash\nuv tool install whykit\n(git clone [^\n]+)\n(cd [^\n]+)\n(whykit affected.*?)\n```"
+            r"\n\n```text\n(WhyKit affected.*?)\n```",
+            readme, re.S,
+        )
         self.assertIsNotNone(block, "README affected demo is missing")
-        command = block.group(1).replace("\\\n", " ")
+        self.assertEqual(shlex.split(block.group(1))[-1], shlex.split(block.group(2))[-1])
+        command = block.group(3).replace("\\\n", " ")
         argv = shlex.split(command)[1:]
-        argv[argv.index("--root") + 1] = str(ROOT / "examples" / "payments")
+        root_arg = argv.index("--root") + 1
+        self.assertEqual(Path(argv[root_arg]), Path("examples/payments"))
+        argv[root_arg] = str(ROOT / argv[root_arg])
         code, out, _ = call(*argv)
-        self.assertEqual(code, 0)
-        for line in block.group(2).strip().splitlines():
-            with self.subTest(line=line):
-                self.assertIn(line, out)
+        runs = [("checkout", code, out)]
+        if published := os.environ.get("WHYKIT_PUBLISHED_CLI"):
+            env = {key: value for key, value in os.environ.items() if key not in {"PYTHONPATH", "PYTHONHOME"}}
+            env["PYTHONIOENCODING"] = "utf-8"
+            result = subprocess.run(
+                [published, *argv], cwd=ROOT, env=env, encoding="utf-8", capture_output=True, timeout=60,
+            )
+            runs.append(("published", result.returncode, result.stdout))
+        for client, code, out in runs:
+            with self.subTest(client=client):
+                self.assertEqual(code, 0, out)
+                self.assertIn(block.group(4), out)
 
     def test_payments_example_is_public_and_scoped(self) -> None:
         example = ROOT / "examples" / "payments"

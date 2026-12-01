@@ -1,12 +1,12 @@
 import {
-  useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  createContext, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent,
 } from "react";
 import {
   BookOpen, CheckCircle2, ChevronRight, FileText, GitBranch, HeartPulse, History, Hourglass,
   Menu, Network, Scale, Search, Shield, X, AlertTriangle, Copy, Terminal,
 } from "lucide-react";
-import { vault, docs, resolveDoc, successorFor, linksFor, backlinksFor, canonicalDocs, searchDocs, evidenceFor, docsForEvidence, decisionChain, bodyOf, openCues, useBodies, findings as lintFindings, useFindings } from "./lib/vault.ts";
+import { vault, docs, documentForId, resolveDoc, resolveMarkdownLink, successorFor, linksFor, backlinksFor, canonicalDocs, searchDocs, evidenceFor, docsForEvidence, decisionChain, bodyOf, openCues, useBodies, findings as lintFindings, useFindings } from "./lib/vault.ts";
 import { createSlugger, inlineText, parseMarkdown, type MdBlock, type MdInline } from "./lib/markdown.ts";
 import { hrefFor, type Params, type Route, type View } from "./lib/route.ts";
 import { decisionTookEffect } from "./lib/timeline.ts";
@@ -52,10 +52,13 @@ function humanizeDir(dir: string): string {
 }
 
 function Wordmark() {
-  return <a className="wordmark" href={hrefFor("home")} aria-label="WhyKit home"><span className="mark" aria-hidden="true">W</span><span>WhyKit</span></a>;
+  return <a className="wordmark" href={hrefFor("home")}><span className="mark" aria-hidden="true">W</span><span>WhyKit</span></a>;
 }
 
+const DocumentId = createContext("");
+
 function Inline({ nodes }: { nodes: MdInline[] }) {
+  const docId = useContext(DocumentId);
   return <>{nodes.map((n, i) => {
     if (n.t === "text") return <span key={i}>{n.v}</span>;
     if (n.t === "code") return <code key={i}>{n.v}</code>;
@@ -68,7 +71,7 @@ function Inline({ nodes }: { nodes: MdInline[] }) {
     }
     if (n.t === "link") {
       if (/^https?:/i.test(n.href)) return <a key={i} href={n.href} target="_blank" rel="noreferrer">{n.label}<span className="sr-only"> (opens in a new tab)</span></a>;
-      const d = resolveDoc(n.href);
+      const d = resolveMarkdownLink(docId, n.href);
       return d ? <a key={i} href={hrefFor("doc", d.id)}>{n.label}</a> : <span key={i}>{n.label}</span>;
     }
     return null;
@@ -127,7 +130,7 @@ function HomePage() {
     </div>
 
     <section aria-labelledby="home-decisions"><div className="section-head"><div><div className="eyebrow">Recent</div><h2 id="home-decisions">Decision memory</h2></div>{latest.length ? <button className="text-button" onClick={() => go("decisions")}>View all <ChevronRight size={15} aria-hidden="true"/></button> : null}</div>
-      {latest.length ? <div className="cards two">{latest.map(d => <button className="card decision-card" key={d.id} onClick={() => go("doc", d.recordId)}><div><span className="mono decision-id">{d.id}</span><span className="muted small">{d.date}</span></div><h3>{d.title}</h3><div className="card-foot"><span>{d.owner}</span><StatusBadge status={d.status}/></div></button>)}</div>
+      {latest.length ? <div className="cards two">{latest.map(d => <button className="card decision-card" key={d.id} disabled={!d.recordId} onClick={() => go("doc", d.recordId)}><div><span className="mono decision-id">{d.id}</span><span className="muted small">{d.date}</span></div><h3>{d.title}</h3><div className="card-foot"><span>{d.recordId ? d.owner : "Decision record unavailable"}</span><StatusBadge status={d.status}/></div></button>)}</div>
         : <Empty>No decisions recorded yet. Add a row to the decision log when a material choice is made.</Empty>}
     </section>
 
@@ -146,13 +149,17 @@ function DecisionsPage() {
     {rows.length ? <p><a className="text-button inline" href={hrefFor("timeline")}>See how long each decision stayed in force <ChevronRight size={15} aria-hidden="true"/></a></p> : null}
     {rows.length ? <ol className="timeline">{rows.map(d => {
       const successor = successorFor(d.id);
-      return <li key={d.id}><button onClick={() => go("doc", d.recordId)}>
+      return <li key={d.id}><button disabled={!d.recordId} onClick={() => go("doc", d.recordId)}>
         <div className="timeline-meta"><span className="mono decision-id">{d.id}</span><span>{d.date}</span><StatusBadge status={d.status}/></div>
-        <h2>{d.title}</h2><p>{d.owner}{d.supersedes ? ` · ${decisionTookEffect(d) ? "supersedes" : "proposes replacing"} ${d.supersedes}` : ""}{successor ? ` · superseded by ${successor.id}` : ""}</p>
+        <h2>{d.title}</h2><p>{d.owner}{d.supersedes ? ` · ${decisionTookEffect(d) ? "supersedes" : "proposes replacing"} ${d.supersedes}` : ""}{successor ? ` · superseded by ${successor.id}` : ""}{!d.recordId ? " · Decision record unavailable" : ""}</p>
       </button></li>;
     })}</ol>
       : <Empty>The decision log is empty.</Empty>}
   </div>;
+}
+
+function EvidenceLink({ id }: { id: string }) {
+  return evidenceFor(id) ? <a href={hrefFor("evidence", undefined, { q: id })}>{id}</a> : <>{id}</>;
 }
 
 const EVIDENCE_STEP = 150;
@@ -167,7 +174,7 @@ function EvidencePage({ params }: { params: Params }) {
     {vault.evidence.length ? <>
       <label className="search-field"><Search size={16} aria-hidden="true"/><span className="sr-only">Filter evidence</span><input type="search" value={q} onChange={(e: ChangeEvent<HTMLInputElement>) => setParams({ q: e.target.value || null })} placeholder="Filter evidence…" /></label>
       <p className="muted small" role="status" aria-live="polite">{needle ? `${rows.length} of ${vault.evidence.length} rows match` : `${vault.evidence.length} rows`}</p>
-      {rows.length ? <div className="table-wrap evidence-table" tabIndex={0} role="region" aria-label="Evidence register"><table><thead><tr><th scope="col">ID</th><th scope="col">State</th><th scope="col">Source</th><th scope="col">Type / retired</th><th scope="col">Used by</th><th scope="col">Location / replacement</th><th scope="col">Claim / retirement reason</th></tr></thead><tbody>{rows.slice(0, limit).map(e => { const used = docsForEvidence(e.id); return <tr key={e.id}><td className="mono decision-id">{e.id}</td><td><StatusBadge status={e.state}/></td><td>{e.source}</td><td>{e.state === "active" ? (e.type || "—") : (e.retiredOn || "—")}</td><td><span title={used.map(d => d.title).join(" · ")}>{used.length}</span></td><td><span className="mono small">{e.state === "active" ? (e.location || "—") : (e.replacedBy ? `→ ${e.replacedBy}` : "—")}</span></td><td>{e.state === "active" ? e.claims : e.why}</td></tr>; })}</tbody></table></div>
+      {rows.length ? <div className="table-wrap evidence-table" tabIndex={0} role="region" aria-label="Evidence register"><table><thead><tr><th scope="col">ID</th><th scope="col">State</th><th scope="col">Source</th><th scope="col">Type / retired</th><th scope="col">Used by</th><th scope="col">Location / replacement</th><th scope="col">Claim / retirement reason</th></tr></thead><tbody>{rows.slice(0, limit).map(e => { const used = docsForEvidence(e.id); return <tr key={e.id}><td className="mono decision-id">{e.id}</td><td><StatusBadge status={e.state}/></td><td>{e.source}</td><td>{e.state === "active" ? (e.type || "—") : (e.retiredOn || "—")}</td><td><span title={used.map(d => d.title).join(" · ")}>{used.length}</span></td><td><span className="mono small">{e.state === "active" ? (e.location || "—") : (e.replacedBy ? <>→ <EvidenceLink id={e.replacedBy}/></> : "—")}</span></td><td>{e.state === "active" ? e.claims : e.why}</td></tr>; })}</tbody></table></div>
         : null}
       {rows.length ? <ShowMore shown={Math.min(limit, rows.length)} total={rows.length} step={EVIDENCE_STEP} onMore={more} noun="rows"/>
         : <Empty>No evidence matches “{q.trim()}”.</Empty>}
@@ -197,7 +204,7 @@ function Findings() {
     ? <Empty>The findings could not be loaded. Reload the page to try again.</Empty>
     : <p className="muted findings-loading" role="status">Loading {vault.lint.errors + vault.lint.warnings} findings…</p>;
   return <><ul className="findings">{all.slice(0, limit).map((f, i) => {
-    const d = resolveDoc(f.path.replace(/\.md$/, ""));
+    const d = documentForId(f.path.replace(/\.md$/i, ""));
     const body = <><span>{f.level}</span><code>{f.code}</code><p>{f.message}</p><small>{f.path}{f.line ? `:${f.line}` : ""}</small></>;
     return <li key={i}>{d ? <a href={hrefFor("doc", d.id)} className={`finding ${f.level}`}>{body}</a> : <div className={`finding ${f.level}`}>{body}</div>}</li>;
   })}</ul><ShowMore shown={Math.min(limit, all.length)} total={all.length} step={FINDINGS_STEP} onMore={more} noun="findings"/></>;
@@ -250,7 +257,7 @@ function AdoptPage() {
 
 function DocPage({ id }: { id: string }) {
   const bodies = useBodies(true);
-  const doc = resolveDoc(id);
+  const doc = documentForId(id);
   if (!doc) return <div className="page"><h1>Document not found</h1><p className="lede">No note called <code>{id}</code> exists in the generated vault index. It may have been renamed, or the index may be older than the vault — rerun <code>npm run index</code>.</p><a className="button" href={hrefFor("home")}>Back home</a></div>;
   const links = linksFor(doc), backs = backlinksFor(doc);
   const evidenceRows = doc.sourceIds.map(evidenceFor).filter((e): e is NonNullable<ReturnType<typeof evidenceFor>> => Boolean(e));
@@ -259,9 +266,9 @@ function DocPage({ id }: { id: string }) {
     <div className="doc-meta"><StatusBadge status={doc.status}/><Sensitivity value={doc.sensitivity}/><span className="mono">{doc.type}</span>{doc.sourceOfTruth ? <span className="canonical">source of truth</span> : null}</div>
     <h1>{doc.title}</h1><div className="doc-sub"><span>{doc.owner || "No owner"}</span><span>Updated {doc.lastUpdated || "—"}</span>{doc.reviewBy ? <span>Review by {doc.reviewBy}</span> : null}{doc.sourceIds.length ? <span>{doc.sourceIds.length} evidence ID{doc.sourceIds.length === 1 ? "" : "s"}</span> : null}</div>
     {doc.decisionId ? <DecisionLineage decisionId={doc.decisionId}/> : null}
-    <DocBody body={bodyOf(doc)} state={bodies}/>
+    <DocumentId.Provider value={doc.id}><DocBody body={bodyOf(doc)} state={bodies}/></DocumentId.Provider>
     {(evidenceRows.length || missing.length) ? <section><h2>Registered evidence</h2>
-      {evidenceRows.length ? <div className="cards two">{evidenceRows.map(e => <div className="card" key={e.id}><div className="eyebrow">{e.id} · {e.state === "active" ? (e.type || "evidence") : "retired"}</div><h3>{e.source}</h3><p>{e.state === "active" ? e.claims : e.why}</p><small className="mono">{e.state === "active" ? e.location : (e.replacedBy ? `replacement: ${e.replacedBy}` : `retired ${e.retiredOn || ""}`)}</small></div>)}</div> : null}
+      {evidenceRows.length ? <div className="cards two">{evidenceRows.map(e => <div className="card" key={e.id}><div className="eyebrow">{e.id} · {e.state === "active" ? (e.type || "evidence") : "retired"}</div><h3>{e.source}</h3><p>{e.state === "active" ? e.claims : e.why}</p><small className="mono">{e.state === "active" ? e.location : (e.replacedBy ? <>Replacement <EvidenceLink id={e.replacedBy}/></> : `retired ${e.retiredOn || ""}`)}</small></div>)}</div> : null}
       {missing.length ? <Empty>Not in the evidence register: <code>{missing.join(", ")}</code></Empty> : null}
     </section> : null}
     {(links.length || backs.length) ? <section className="relations"><h2>Relationships</h2><div className="cards two">{links.length ? <div className="card"><div className="eyebrow">Links to</div>{links.map(d => <a className="relation" key={d.id} href={hrefFor("doc", d.id)}>{d.title}<ChevronRight size={14} aria-hidden="true"/></a>)}</div> : null}{backs.length ? <div className="card"><div className="eyebrow">Referenced by</div>{backs.map(d => <a className="relation" key={d.id} href={hrefFor("doc", d.id)}>{d.title}<ChevronRight size={14} aria-hidden="true"/></a>)}</div> : null}</div></section> : null}
@@ -283,12 +290,12 @@ function DecisionLineage({ decisionId }: { decisionId: string }) {
   return <section className="lineage" aria-labelledby="lineage-title">
     <div className="eyebrow">Append-only history</div>
     <h2 id="lineage-title">Supersession chain</h2>
-    {!isLatest && latest ? <p className="notice"><AlertTriangle size={16} aria-hidden="true"/><span>{decisionId} is no longer current. The latest decision in this chain is <a href={hrefFor("doc", latest.recordId)}>{latest.id}: {latest.title}</a>.</span></p> : null}
+    {!isLatest && latest ? <p className="notice"><AlertTriangle size={16} aria-hidden="true"/><span>{decisionId} is no longer current. The latest decision in this chain is {latest.recordId ? <a href={hrefFor("doc", latest.recordId)}>{latest.id}: {latest.title}</a> : <strong>{latest.id}: {latest.title}</strong>}.</span></p> : null}
     <ol className="chain">{chain.map((d, i) => {
       const here = d.id === decisionId;
       const body = <><span className="chain-head"><span className="mono decision-id">{d.id}</span><StatusBadge status={d.status}/></span><span className="chain-title">{d.title}</span><span className="muted small">{d.date}{i > 0 ? ` · supersedes ${chain[i - 1]?.id ?? ""}` : ""}</span></>;
       return <li key={d.id} className={here ? "chain-step current" : "chain-step"} aria-current={here ? "step" : undefined}>
-        {here ? <div className="chain-card">{body}</div> : <a className="chain-card" href={hrefFor("doc", d.recordId)}>{body}</a>}
+        {here || !d.recordId ? <div className="chain-card">{body}</div> : <a className="chain-card" href={hrefFor("doc", d.recordId)}>{body}</a>}
       </li>;
     })}</ol>
   </section>;
@@ -385,7 +392,7 @@ function App() {
     return () => window.removeEventListener("keydown", on);
   }, []);
   useEffect(() => {
-    const doc = route.view === "doc" && route.doc ? resolveDoc(route.doc) : undefined;
+    const doc = route.view === "doc" && route.doc ? documentForId(route.doc) : undefined;
     document.title = `${doc ? doc.title : VIEW_TITLES[route.view]} · WhyKit Explorer`;
     // A route change replaces the whole page: start at the top and move focus
     // to the new content so keyboard and screen-reader users are not left on a
@@ -400,7 +407,7 @@ function App() {
   const current = route.view;
   const params = route.params ?? {};
   const navButton = (active: boolean) => ({ className: active ? "active" : "", "aria-current": active ? "page" as const : undefined });
-  return <div className="app"><a className="skip" href="#content" onClick={e => { e.preventDefault(); main.current?.focus(); }}>Skip to content</a><header><button className="icon-button mobile" onClick={() => setMenu(true)} aria-label="Open navigation" aria-expanded={menu} aria-controls="sidebar"><Menu size={18} aria-hidden="true"/></button><Wordmark/><button className="search-trigger" onClick={() => setSearch(true)} aria-label="Search vault" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K"><Search size={15} aria-hidden="true"/><span>Search vault</span><kbd aria-hidden="true">⌘K</kbd></button><div className="header-health"><span className={vault.lint.errors ? "dot bad" : "dot"} aria-hidden="true"/>{vault.lint.errors ? `${vault.lint.errors} errors` : "Vault clean"}</div></header>
+  return <div className="app"><a className="skip" href="#content" onClick={e => { e.preventDefault(); main.current?.focus(); }}>Skip to content</a><header><button className="icon-button mobile" onClick={() => setMenu(true)} aria-label="Open navigation" aria-expanded={menu} aria-controls="sidebar"><Menu size={18} aria-hidden="true"/></button><Wordmark/><button className="search-trigger" onClick={() => setSearch(true)} aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K"><Search size={15} aria-hidden="true"/><span>Search vault</span><kbd aria-hidden="true">⌘K</kbd></button><div className="header-health"><span className={vault.lint.errors ? "dot bad" : "dot"} aria-hidden="true"/>{vault.lint.errors ? `${vault.lint.errors} errors` : "Vault clean"}</div></header>
     <aside id="sidebar" className={menu ? "sidebar open" : "sidebar"}>{menu ? <button className="close-nav" onClick={() => setMenu(false)} aria-label="Close navigation"><X size={18} aria-hidden="true"/></button> : null}<nav aria-label="Vault"><div className="nav-label">Vault</div>{PRIMARY.map(x => <button {...navButton(current === x.id)} key={x.id} onClick={() => go(x.id)}><x.icon size={16} aria-hidden="true"/>{x.label}</button>)}{streamDocs.length ? <><div className="nav-label">Spine</div>{streamDocs.map(x => <button key={x.dir} {...navButton(route.doc === x.doc.id)} onClick={() => go("doc", x.doc.id)}><span className="nav-index" aria-hidden="true">{x.index ?? ""}</span>{x.label}</button>)}</> : null}<div className="nav-label">More</div><button {...navButton(current === "templates")} onClick={() => go("templates")}><FileText size={16} aria-hidden="true"/>Templates</button><button {...navButton(current === "adopt")} onClick={() => go("adopt")}><GitBranch size={16} aria-hidden="true"/>Adopt</button></nav><div className="sidebar-foot"><span>Generated from Markdown</span><small><time dateTime={vault.generatedAt}>{new Date(vault.generatedAt).toLocaleString()}</time></small></div></aside>
     {menu ? <button className="scrim" onClick={() => setMenu(false)} aria-label="Close navigation" tabIndex={-1}/> : null}
     <main id="content" ref={main} tabIndex={-1}><ExposureNotice counts={EXPOSED}/>{route.view === "home" ? <HomePage/> : route.view === "decisions" ? <DecisionsPage/> : route.view === "timeline" ? <TimelinePage params={params}/> : route.view === "evidence" ? <EvidencePage params={params}/> : route.view === "freshness" ? <FreshnessPage params={params}/> : route.view === "reviews" ? <ReviewsPage/> : route.view === "graph" ? <GraphPage params={params}/> : route.view === "health" ? <HealthPage/> : route.view === "templates" ? <TemplatesPage/> : route.view === "adopt" ? <AdoptPage/> : <DocPage id={route.doc || "Home"}/>}</main>

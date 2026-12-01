@@ -203,6 +203,22 @@ class PinnedAndLeastPrivilegeTests(unittest.TestCase):
             ["actions/deploy-pages"],
         )
 
+    def test_pages_smoke_checks_the_assembled_site_before_upload(self) -> None:
+        pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+        jobs = _children(_block(pages, "jobs"), 2)
+        build = "\n".join(jobs["build"])
+        commands = (
+            "bash scripts/build-site.sh _site",
+            "npx playwright test --config playwright.pages.config.ts",
+            "uses: actions/upload-pages-artifact@",
+            "path: _site",
+        )
+        order = [build.index(command) for command in commands]
+        self.assertEqual(order, sorted(order))
+        self.assertNotIn("continue-on-error", build)
+        self.assertIn("    needs: build", jobs["deploy"])
+        self.assertNotIn("always()", "\n".join(jobs["deploy"]))
+
     def test_release_build_is_shared_with_a_pull_request_dry_run(self) -> None:
         # The build half of the release must run on pull requests, so a broken
         # release step shows up before a tag does, and it must be the same job

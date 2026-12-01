@@ -21,6 +21,13 @@ test("the navigation drawer opens, navigates and closes", async ({ page }) => {
   await expect(nav).not.toBeInViewport();
 });
 
+test("the header keeps accessible names when its labels are visually hidden", async ({ page }) => {
+  await open(page, "#view=evidence");
+  await page.getByRole("link", { name: "WhyKit", exact: true }).click();
+  await page.getByRole("button", { name: "Search vault", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Search vault" })).toBeVisible();
+});
+
 test("Escape and the close button both dismiss the drawer", async ({ page }) => {
   await open(page);
   const toggle = page.getByRole("button", { name: "Open navigation" });

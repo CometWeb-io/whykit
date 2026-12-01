@@ -2,8 +2,6 @@ import { expect, test, type Page } from "@playwright/test";
 import { open, seriousViolations } from "./helpers.ts";
 import { SYNTHETIC_URL } from "./ports.ts";
 
-const titleOf = (label: string | null) => (label ?? "").replace(/, \d+ links?$/, "");
-
 /** Press Tab from the top of the page until a graph note has focus. */
 async function tabIntoGraph(page: Page): Promise<number> {
   await page.locator("main").focus();
@@ -30,7 +28,7 @@ test("the graph is one listbox with a single Tab stop", async ({ page }) => {
   await tabIntoGraph(page);
   await expect(nodes.first()).toBeFocused();
   await expect(nodes.first()).toHaveClass(/current/);
-  expect(await nodes.first().getAttribute("aria-label")).toMatch(/, \d+ links?$/);
+  await expect(nodes.first()).toHaveAccessibleDescription(/\d+ links?$/);
   // Focus dims unrelated nodes and keeps neighbours lit.
   const dimmed = await nodes.evaluateAll(els => els.filter(el => getComputedStyle(el).opacity === "0.25").length);
   expect(dimmed).toBeGreaterThan(0);
@@ -93,9 +91,8 @@ test("Space selects the focused note and Enter opens it", async ({ page }) => {
   await page.keyboard.press("Space");
   await expect(node).toHaveAttribute("aria-selected", "true");
   expect(new URL(page.url()).hash).toContain(`node=${encodeURIComponent(id!)}`);
-  await expect(page.getByRole("region", { name: "Selected note" })).toContainText(titleOf(await node.getAttribute("aria-label")));
-
-  const title = titleOf(await node.getAttribute("aria-label"));
+  const title = (await node.locator("title").textContent())!.split("\n")[0]!;
+  await expect(page.getByRole("region", { name: "Selected note" })).toContainText(title);
   await page.keyboard.press("Enter");
   await expect(page.locator("main h1")).toHaveText(title);
 });

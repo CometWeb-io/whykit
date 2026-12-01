@@ -23,7 +23,7 @@ something that was deliberate.
 
 **Open source from CometWeb · Apache-2.0 · No runtime dependencies · Your data stays Markdown**
 
-[Live demo](https://whykit.cometweb.io/demo/) · [Tutorial](docs/tutorials/catch-decision-drift.md) · [Connect agents](docs/agents.md) · [Docs](docs/README.md) · [Roadmap](ROADMAP.md)
+[Live demo](https://whykit.cometweb.io/demo/#doc=notes%2Fledger-change) · [Tutorial](docs/tutorials/catch-decision-drift.md) · [Connect agents](docs/agents.md) · [Docs](docs/README.md) · [Roadmap](ROADMAP.md)
 
 ![WhyKit Explorer: decisions, their supersession chain and a timeline, from the synthetic Northline example vault.](docs/media/explorer-demo.gif)
 
@@ -31,13 +31,19 @@ something that was deliberate.
 
 ## What it does
 
-Each decision cites its sources (`E-001`) and declares the code it governs
-(`applies_to: ["src/payments/**"]`). Before a change lands, one command answers
-*which decisions does this touch, and has anything they rest on changed?*
+Before a change lands, find the decisions it touches and any sources that
+need another look. With Git, Python 3.11+ and uv 0.13.4+, run the bundled
+payments example:
 
-```console
-$ whykit affected --root examples/payments --today 2026-11-12 \
+```bash
+uv tool install whykit
+git clone --depth 1 https://github.com/CometWeb-io/whykit.git whykit-example
+cd whykit-example
+whykit affected --root examples/payments --today 2026-11-12 \
     --files src/payments/ledger.py src/webhooks/refunds.py README.md
+```
+
+```text
 WhyKit affected — 3 changed files · 2 decisions apply · 1 needs review · 1 file not covered by any decision
   D-001  review   Store money as integer cents
       files: src/payments/ledger.py
@@ -48,11 +54,10 @@ WhyKit affected — 3 changed files · 2 decisions apply · 1 needs review · 1 
   1 live decision(s) declare no applies_to scope: D-005
 ```
 
-That is real output from the synthetic [payments example](examples/payments/);
-a test keeps this block in step with the code. The ledger decision rests on an audit checklist
-that has since been replaced, so its reasoning needs a look before this change
-merges. WhyKit says what it checked and what it did not: uncovered files and
-unscoped decisions are listed, and it never claims a change is safe.
+The [payments example](examples/payments/) uses a fixed date so review dates
+stay reproducible. The ledger decision cites an audit checklist that was
+replaced, so its reasoning needs a look before the change merges. The report
+also identifies files and decisions without a matching scope.
 
 ![A source, a decision and a review, kept together in WhyKit.](docs/media/overview.svg)
 
@@ -110,12 +115,12 @@ draft's context, options and consequences, then
 
 ## Catch decision drift
 
-Declare what each decision governs, then ask about any change, planned or
-committed:
+In your own vault, set `applies_to` on a draft to declare which files it
+governs, then [approve the decision](docs/guide.md#approve-a-decision).
+`affected` reports decisions that are already in force. Once the approved
+decision covers `src/payments/ledger.py`, check a planned or committed change:
 
 ```bash
-whykit new --root my-ledger decision "Store money as integer cents" \
-  --owner Payments --status draft --source E-001 --applies-to 'src/payments/**'
 whykit affected --root my-ledger --files src/payments/ledger.py   # before you edit
 whykit affected --root my-ledger --base "$(git merge-base origin/main HEAD)" --format markdown
 ```
@@ -194,7 +199,7 @@ PR comments, SARIF and other CI systems.
 
 ## What would you like to do?
 
-- **See it on a real-looking vault:** [live Explorer demo](https://whykit.cometweb.io/demo/) of the payments example.
+- **Review a payment change.** Follow the reviewer from the changed file to the decision and its replacement evidence in the [live Explorer demo](https://whykit.cometweb.io/demo/#doc=notes%2Fledger-change) of the payments example.
 - **Record a decision and change your mind later:** [record, check and supersede](docs/tutorials/record-and-supersede.md).
 - **Bring existing notes or ADRs:** [adopt existing Markdown](docs/guide.md#already-have-a-pile-of-markdown).
 - **Browse the vault in a web UI:** [run the Explorer](docs/guide.md#browse-the-vault-in-the-explorer).

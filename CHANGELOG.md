@@ -26,6 +26,10 @@ CLI and the lint rule codes.
 
 - A proposed successor leaves the approved decision in scope and in its trace
   until the successor takes effect.
+- Explorer preserves graph links exported by the CLI, including Unicode aliases
+  and note names beginning with `http-`. The live demo opens a payment decision
+  with a changed source.
+- Site builds preserve unrecognised destinations and edits to an earlier build.
 - Git and saved patches report both paths of a rename and watch terms in deleted
   lines. Local cited source paths can include spaces. `affected --base` measures
   changes since the common ancestor. Use `--compare-to` for direct comparison.

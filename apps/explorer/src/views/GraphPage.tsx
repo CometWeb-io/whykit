@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ChevronRight, X } from "lucide-react";
 import { docs, linksFor, backlinksFor } from "../lib/vault.ts";
 import { hrefFor, type Params } from "../lib/route.ts";
@@ -26,14 +26,19 @@ const GraphNodeView = memo(function GraphNodeView({ node, label, links, state, s
   const { d, x, y } = node;
   const top = (NODE_H - label.lines.length * LINE_H) / 2 + LINE_H - 3;
   const cls = ["graph-node", state === "normal" ? "" : state, selected ? "selected" : ""].filter(Boolean).join(" ");
+  const linkCount = `${links} link${links === 1 ? "" : "s"}`;
+  const descriptionId = useId();
   // Keyboard handling lives on the listbox (see onGraphKey); options only report focus.
   return <g transform={`translate(${x},${y})`} role="option" aria-selected={selected} tabIndex={tabbable ? 0 : -1} data-id={d.id}
-    aria-label={`${d.title}, ${links} link${links === 1 ? "" : "s"}`}
+    aria-label={label.lines.join(" ")} aria-describedby={descriptionId}
     onMouseEnter={() => onHover(d.id)} onMouseLeave={() => onHover(null)} onFocus={() => onFocusNode(d.id)} onBlur={() => onHover(null)}
     onClick={() => onSelect(d.id)} onDoubleClick={() => go("doc", d.id)} className={cls}>
-    <title>{`${d.title}\n${d.id} · ${links} link${links === 1 ? "" : "s"}`}</title>
+    <title>{`${d.title}\n${d.id} · ${linkCount}`}</title>
+    <desc id={descriptionId}>{label.truncated ? `${d.title}, ${linkCount}` : linkCount}</desc>
     <rect width={NODE_W} height={NODE_H} rx="6"/>
-    <text x={LABEL_X} y={top}>{label.lines.map((line, i) => <tspan key={i} x={LABEL_X} dy={i ? LINE_H : 0}>{line}</tspan>)}</text>
+    <text x={LABEL_X} y={top}>{label.lines.map((line, i) => (
+      <Fragment key={i}>{i ? " " : null}<tspan x={LABEL_X} dy={i ? LINE_H : 0}>{line}</tspan></Fragment>
+    ))}</text>
   </g>;
 });
 

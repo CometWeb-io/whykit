@@ -27,6 +27,34 @@ test("a note whose id and alias collide is not ambiguous with itself", () => {
   assert.equal(m.resolveDoc("plan")?.id, "x/plan");
 });
 
+test("folded paths resolve while shared Unicode aliases stay ambiguous", () => {
+  const m = createVaultModel(index([
+    doc("notes/Straße", { aliases: ["café"] }),
+    doc("other/plan", { aliases: ["CAFE\u0301"] }),
+  ]));
+  assert.equal(m.resolveDoc("NOTES\\STRASSE.MD")?.id, "notes/Straße");
+  assert.equal(m.resolveDoc("café"), undefined);
+  assert.equal(m.resolveDoc("../straße"), undefined);
+  assert.equal(m.resolveDoc("https://example.com/straße"), undefined);
+});
+
+test("Markdown resolves relative to the source note and only to exact visible paths", () => {
+  const m = createVaultModel(index([
+    doc("notes/overview"), doc("notes/fee guide"), doc("design/fee guide"), doc("fee guide"),
+    doc("notes/diagram.png"),
+  ]));
+  const resolve = (href: string) => m.resolveMarkdownLink("notes/overview", href)?.id;
+  assert.equal(resolve("../design/fee%20guide.md"), "design/fee guide");
+  assert.equal(resolve("<fee guide.md>"), "notes/fee guide");
+  assert.equal(resolve("/fee%20guide.md"), "fee guide");
+  assert.equal(resolve("diagram.png.MD#details"), "notes/diagram.png");
+  assert.equal(resolve("diagram.png"), undefined);
+  assert.equal(resolve("fee%20guide"), undefined);
+  assert.equal(resolve("../missing/fee%20guide.md"), undefined);
+  assert.equal(resolve("../../fee%20guide.md"), undefined);
+  assert.equal(m.resolveDoc("../design/fee guide"), undefined);
+});
+
 test("links and backlinks are deduplicated and ignore self-links", () => {
   const m = createVaultModel(index([
     doc("a", { body: "[[b]] [[b|again]] [[a]] [[missing]]" }),
@@ -122,6 +150,36 @@ test("old indexes with a proposed successor keep the accepted decision current",
   const accepted = createVaultModel(index([], { decisions: [...rows.slice(0, 2), { ...rows[2]!, status: "accepted" }] }));
   assert.deepEqual(accepted.decisionChain("D-001").map(d => d.id), ["D-001", "D-003"]);
   assert.deepEqual(accepted.decisionChain("D-003").map(d => d.id), ["D-001", "D-003"]);
+});
+
+test("legacy decisions use the exact note with the matching decision ID", () => {
+  const first = doc("notes/guide", { decisionId: "D-001" });
+  const second = doc("notes/guide.MD", { decisionId: "D-002" });
+  const rows = [
+    decision("D-001", { recordId: "notes/guide.MD" }),
+    decision("D-002", { recordId: "GUIDE.MD.MD", supersedes: "D-001" }),
+  ];
+  const m = createVaultModel(index([first, second], { decisions: rows }));
+  assert.deepEqual(m.vault.decisions.map(row => m.documentForId(row.recordId)), [first, second]);
+  assert.deepEqual(m.decisionChain("D-001").map(row => row.recordId), [first.id, second.id]);
+  assert.equal(rows[0]!.recordId, "notes/guide.MD");
+});
+
+test("duplicate decision IDs do not replace the record chosen by the log", () => {
+  const record = doc("decisions/current", { decisionId: "D-001" });
+  const guide = doc("notes/context", { decisionId: "D-001" });
+  for (const recordId of [record.id, record.id.toUpperCase() + ".md"]) {
+    const m = createVaultModel(index([record, guide], { decisions: [decision("D-001", { recordId })] }));
+    assert.equal(m.vault.decisions[0]?.recordId, record.id);
+  }
+  const unrelated = doc("notes/another", { decisionId: "D-002" });
+  const noId = doc("notes/brief");
+  for (const target of [unrelated, noId]) {
+    const ambiguous = createVaultModel(index([record, guide, target], {
+      decisions: [decision("D-001", { recordId: target.id })],
+    }));
+    assert.equal(ambiguous.vault.decisions[0]?.recordId, "");
+  }
 });
 
 test("decision chains stop at cycles and dangling references", () => {

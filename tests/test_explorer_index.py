@@ -125,6 +125,37 @@ class ExplorerIndexPolicyTests(unittest.TestCase):
         self.assertIn("policy", payload)
         self.assertTrue(all(isinstance(d["citations"], list) for d in payload["docs"]))
 
+    def test_decision_log_wikilinks_export_canonical_document_ids(self) -> None:
+        target = "06-decisions/d-001-store-money-as-integer-cents"
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "vault"
+            shutil.copytree(ROOT / "examples" / "payments", vault, ignore=shutil.ignore_patterns(".whykit"))
+            log = vault / "06-decisions" / "decision-log.md"
+            original = log.read_text(encoding="utf-8")
+            for link in (target + ".md", target.upper(), target.split("/")[-1]):
+                with self.subTest(link=link):
+                    log.write_text(original.replace(f"[[{target}]]", f"[[{link}]]"), encoding="utf-8")
+                    payload = build_explorer_index(vault)
+                    self.assertEqual(payload["lint"]["errors"], 0)
+                    self.assertEqual(next(row["recordId"] for row in payload["decisions"] if row["id"] == "D-001"),
+                                     target)
+
+    def test_log_target_with_a_different_identity_cannot_supply_a_predecessor(self) -> None:
+        target = "06-decisions/d-001-store-money-as-integer-cents"
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "vault"
+            shutil.copytree(ROOT / "examples" / "payments", vault, ignore=shutil.ignore_patterns(".whykit"))
+            (vault / "notes" / "unrelated.md").write_text(
+                "---\ntitle: Unrelated guide\ntype: reference\nsupersedes: D-002\n---\n", encoding="utf-8"
+            )
+            log = vault / "06-decisions" / "decision-log.md"
+            log.write_text(log.read_text(encoding="utf-8").replace(f"[[{target}]]", "[[notes/unrelated]]"),
+                           encoding="utf-8")
+            payload = build_explorer_index(vault, private=True)
+            row = next(row for row in payload["decisions"] if row["id"] == "D-001")
+            self.assertIsNone(row["supersedes"])
+            self.assertGreater(payload["lint"]["errors"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
