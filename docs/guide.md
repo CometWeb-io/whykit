@@ -56,8 +56,9 @@ the contract agents work under, so answer those before relying on agents. The
 exact warning count and line numbers can change as the template evolves.
 
 - `whykit init --profile gtm <dir>` adds workstreams for go-to-market teams,
-  including strategy, the website and research. On PyPI 0.5.1 use `--full`
-  for this layout. The named profile is available in the source checkout. `--minimal` selects the vendor-neutral default.
+  including strategy, the website and research. The named profile was added
+  in 0.6.0. On 0.5.1 use `--full` for the same layout. `--minimal` selects the
+  vendor-neutral default.
 - `whykit init --force <dir>` adds only missing starter files to a non-empty
   directory. It keeps existing notes, configuration, agent rules and custom
   `.gitignore` patterns. It does not reset or upgrade anything.
