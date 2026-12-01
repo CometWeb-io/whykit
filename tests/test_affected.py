@@ -517,6 +517,47 @@ class AdrModeTests(unittest.TestCase):
         self.assertIn("src/billing/rounding.py", cents["reasons"][0])
         self.assertEqual(ids["adr:0003-cache.md"]["problems"], [])
 
+    def test_status_words_after_lifecycle_markers_drive_plain_adr_routing(self) -> None:
+        statuses = {
+            "0101": "❌ Rejected (see replacement)",
+            "0102": "⌛\ufe0f Superseded by another record",
+            "0103": "✅ Rejected",
+            "0104": "✅ Accepted",
+            "0105": "⌛ Pending discussion",
+            "0106": "Status under discussion: rejected alternative",
+            "0107": "⌛ Drafting alternatives",
+            "0108": "✅ Actively discussing",
+            "0109": "✅",
+            "0110": "❌ Odrzucona",
+            "0111": "❌ **Rejected**",
+            "0112": "❌Rejected",
+            "0113": "⌛\ufe0f __Superseded__",
+            "0114": "✅ **Accepted**",
+            "0115": "❌ **Drafting alternatives**",
+            "0116": "⌛ Rejected? Pending review",
+            "0117": "⌛ Superseded?",
+            "0118": "⌛ Rejected/Accepted — pending decision",
+            "0119": "✅ **Accepted** ?",
+            "0120": "❌ Rejected (see Why?)",
+            "0121": "❌ **Odrzucona**?",
+            "0122": "⌛ __Superseded__ by another record",
+            "0123": "❌ _Rejected_ (see replacement)",
+            "0124": "❌ __Rejected__ / accepted",
+            "0125": "❌ rejected_review",
+        }
+        for number, status in statuses.items():
+            (self.repo / "docs" / "decisions" / f"{number}.md").write_text(
+                '---\napplies_to: ["src/demo/**"]\n---\n# Service selection\n\n'
+                f"## Status\n\n{status}\n\n## Decision\n\nUse the selected service.\n", encoding="utf-8")
+        code, report = self.run_adr("--files", "src/demo/client.py")
+        self.assertEqual(code, 0)
+        self.assertEqual({d["decision_id"] for d in report["decisions"]},
+                         {"adr:0104.md", "adr:0105.md", "adr:0106.md", "adr:0107.md",
+                          "adr:0108.md", "adr:0109.md", "adr:0114.md", "adr:0115.md",
+                          "adr:0116.md", "adr:0117.md", "adr:0118.md", "adr:0119.md", "adr:0121.md",
+                          "adr:0124.md", "adr:0125.md"})
+        self.assertEqual(report["adr"]["status_unknown"], 13)
+
     def test_sensitivity_ceiling_treats_unlabelled_adrs_as_internal(self) -> None:
         _, report = self.run_adr("--files", "src/web/home.html", "--max-sensitivity", "internal")
         self.assertEqual([d["decision_id"] for d in report["decisions"]], ["adr:0003-cache.md"])

@@ -726,9 +726,11 @@ def resolve_repo(raw: str | None) -> Path:
 ADR_DIR_CANDIDATES = ("doc/adr", "docs/adr", "docs/decisions", "docs/architecture/decisions", "adr", "decisions")
 MAX_ADRS = 2000
 _SKIP_NAMES = {"readme.md", "index.md", "template.md", "adr-template.md", "_template.md"}
-_LIVE = ("accepted", "approved", "active", "decided", "przyjęt", "zaakceptow")
-_NOT_LIVE = ("proposed", "draft", "rejected", "deprecated", "superseded", "obsolete", "withdrawn", "replaced",
-             "odrzuc", "zastąpion", "wycofan", "propon")
+# Keep qualifiers separate from the label, including closing Markdown underscores.
+_STATUS_WORD = re.compile(r"[^\W_]+(?=\W|$|_+(?=\s|[?/]|$))")
+_LIVE = re.compile(r"accepted|approved|active|decided|(?:przyjęt|zaakceptow)\w*")
+_NOT_LIVE = re.compile(r"proposed|draft|rejected|deprecated|superseded|obsolete|withdrawn|replaced"
+                       r"|(?:odrzuc|zastąpion|wycofan|propon)\w*")
 # A repository path as people write it in prose: two or more segments, no URL.
 _PATH_RE = re.compile(r"(?<![\w/:.@-])((?:[A-Za-z0-9_.-]+/)+(?:[A-Za-z0-9_.*-]+/?)?)")
 
@@ -746,12 +748,20 @@ def _adr_live(status: str | None) -> bool | None:
     """True for a binding ADR, False for one that is not, None when unknown."""
     if not status:
         return None
-    folded = status.strip().casefold()
-    if folded.startswith(_NOT_LIVE):
+    # Promotion removes Markdown wrappers at the ends. Formatting just after
+    # an icon can still reach us, as in "❌ **Rejected**".
+    text = status.strip().casefold().lstrip("*_`")
+    text = re.sub(r"^[✅❌⌛][\ufe0e\ufe0f]?", "", text.lstrip())
+    folded = text.lstrip(" *_`\t")
+    label = _STATUS_WORD.match(folded)
+    # A question or alternative next to the label keeps the ADR undecided.
+    # Punctuation inside an explanation after the label is ordinary prose.
+    if label is None or folded[label.end():].lstrip(" *_`\t").startswith(("?", "/")):
+        return None
+    word = label.group()
+    if _NOT_LIVE.fullmatch(word):
         return False
-    if folded.startswith(_LIVE):
-        return True
-    return None
+    return True if _LIVE.fullmatch(word) else None
 
 
 def referenced_paths(text: str) -> list[str]:

@@ -33,6 +33,8 @@ CLI and the lint rule codes.
 - Git and saved patches report both paths of a rename and watch terms in deleted
   lines. Local cited source paths can include spaces. `affected --base` measures
   changes since the common ancestor. Use `--compare-to` for direct comparison.
+- Plain ADRs can prefix the written status with a check mark, cross or hourglass.
+  `affected` uses that status to decide whether the ADR still applies.
 
 ## [0.5.1] - 2026-11-14
 
