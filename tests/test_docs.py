@@ -26,6 +26,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "scripts" / "whykit.py"
@@ -501,18 +502,26 @@ class QuickstartTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("WHYKIT_PUBLISHED_CLI"), "set WHYKIT_PUBLISHED_CLI to the installed PyPI CLI")
     def test_readme_quickstart_with_published_client(self) -> None:
-        self._check_quickstart([os.environ["WHYKIT_PUBLISHED_CLI"]])
+        with tempfile.TemporaryDirectory() as shadow:
+            package = Path(shadow) / "whykit"
+            package.mkdir()
+            (package / "__init__.py").write_text('raise ImportError("quickstart imported the ambient package")\n',
+                                                 encoding="utf-8")
+            with patch.dict(os.environ, {"PYTHONPATH": shadow}):
+                self._check_quickstart([os.environ["WHYKIT_PUBLISHED_CLI"]])
 
     def _check_quickstart(self, command: list[str]) -> None:
         lines = self._quickstart_lines()
         self.assertEqual(lines[0], "uv tool install whykit")
+        # An installed launcher must load its own package, even from a source checkout.
+        env = {key: value for key, value in os.environ.items() if key not in {"PYTHONPATH", "PYTHONHOME"}}
         with tempfile.TemporaryDirectory() as td:
             outputs = []
             # The index install is exercised separately; unit tests stay offline.
             for line in lines[1:]:
                 self.assertTrue(line.startswith("whykit "), line)
                 argv = shlex.split(line.removeprefix("whykit "))
-                result = subprocess.run([*command, *argv], cwd=td,
+                result = subprocess.run([*command, *argv], cwd=td, env=env,
                                         text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=60)
                 self.assertEqual(result.returncode, 0, f"{line}\n{result.stdout}{result.stderr}")
                 outputs.append(result.stdout)
