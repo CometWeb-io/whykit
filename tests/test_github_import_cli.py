@@ -4,7 +4,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import secrets
 from pathlib import Path
 import tempfile
 import unittest
@@ -82,18 +81,18 @@ class GitHubImportCliTests(unittest.TestCase):
         code, preview = call(*args)
         self.assertEqual(code, 0, preview)
         data = json.loads(source.read_bytes())
-        secret = secrets.token_hex(16)
-        data["body"] = secret
+        body_marker = "Synthetic sentence from a saved issue, for response filtering."
+        data["body"] = body_marker
         source.write_text(json.dumps(data), encoding="utf-8")
         code, stale = call(*args, "--write", "--expect-hash", preview["expected_sha256"])
         self.assertEqual(code, 2, stale)
         self.assertEqual(stale["error"]["code"], "invalid_argument")
-        self.assertNotIn(secret, json.dumps(stale))
+        self.assertNotIn(body_marker, json.dumps(stale))
         self.assertFalse((self.root / "00-context/imports").exists())
         args[args.index("--kind") + 1] = "workflow-run"
         code, refused = call(*args)
         self.assertEqual(code, 2, refused)
-        self.assertNotIn(secret, json.dumps(refused))
+        self.assertNotIn(body_marker, json.dumps(refused))
 
     def test_json_usage_and_root_placements_keep_contract(self):
         code, error = call("import", "github", "--json")

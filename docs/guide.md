@@ -55,9 +55,9 @@ zero lint errors; its warnings point at the unanswered questions in `AGENTS.md`,
 the contract agents work under, so answer those before relying on agents. The
 exact warning count and line numbers can change as the template evolves.
 
-- `whykit init --full <dir>` adds optional workstream folders (strategy,
-  website, research and others). `--minimal` is a compatibility alias for the
-  default.
+- `whykit init --profile gtm <dir>` adds workstreams for go-to-market teams,
+  including strategy, the website and research. On PyPI 0.5.1 use `--full`
+  for this layout. The named profile is available in the source checkout. `--minimal` selects the vendor-neutral default.
 - `whykit init --force <dir>` adds only missing starter files to a non-empty
   directory. It keeps existing notes, configuration, agent rules and custom
   `.gitignore` patterns. It does not reset or upgrade anything.

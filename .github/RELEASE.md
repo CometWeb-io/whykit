@@ -107,3 +107,6 @@ Use WhyKit on a real, private vault before saying the project is used for
 CometWeb decisions. Keep the vault private unless every included source is
 intentionally public. WhyKit checks structure and traceability; it does not
 verify that a source or conclusion is true.
+
+Keep a [private validation run record](../docs/automation.md#recording-a-private-validation-run)
+with the checked snapshot and outcome.

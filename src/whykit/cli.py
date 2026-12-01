@@ -153,10 +153,10 @@ def cmd_init(args: argparse.Namespace) -> int:
     from .io import atomic_write_bytes, atomic_write_text, safe_vault_dir, safe_vault_target
 
     json_mode = bool(getattr(args, "json", False))
-    if getattr(args, "minimal", False) and getattr(args, "full", False):
-        return emit_error("usage", "--minimal and --full cannot be used together", json_mode=json_mode)
-
-    minimal_layout = not getattr(args, "full", False)
+    minimal_layout = not (args.full or args.profile == "gtm")
+    if args.minimal and not minimal_layout:
+        selected = "--full" if args.full else "--profile gtm"
+        return emit_error("usage", f"--minimal and {selected} cannot be used together", json_mode=json_mode)
     # Do not Path.resolve(): that follows symlinks and can write outside the
     # path the user named. Expand ~ and absolutize only.
     target = _absolute_without_following_symlinks(args.target)
@@ -253,7 +253,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     if minimal_layout:
         print("Layout: vendor-neutral (default)")
     else:
-        print("Layout: full starter with optional workstreams (--full)")
+        print("Layout: go-to-market workstreams (--profile gtm)")
     print()
     print("This folder keeps decisions and sources together as Markdown files.")
     root_arg = "'" + str(target).replace("'", "''") + "'" if os.name == "nt" else shlex.quote(str(target))
@@ -1709,8 +1709,9 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument(
         "--full",
         action="store_true",
-        help="also create the optional starter workstreams (strategy, website, automation, operations, research) and their templates",
+        help="compatibility alias for --profile gtm",
     )
+    init.add_argument("--profile", choices=("gtm",), help="create go-to-market workstreams for strategy, discoverability, website, automation, operations and research")
     init.add_argument("--json", action="store_true", help=JSON_HELP)
     init.set_defaults(func=cmd_init)
 

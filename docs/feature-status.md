@@ -1,9 +1,11 @@
-# What to expect from WhyKit 0.4
+# What to expect from WhyKit
 
-This page describes the 0.4 source and its intended public alpha, not the 0.3.4
-package. Check your installed version and the package index before relying on it.
-These labels describe support and risk; they are not feature flags and do not
-disable commands.
+For users of the published [WhyKit 0.5.1](https://pypi.org/project/whykit/0.5.1/),
+use `whykit trace --decision D-001`. Run `whykit --version` to identify your
+client. Positional `trace D-001`, the MCP `query`
+ranking parameter and its suggestions, `init --profile gtm` and
+`affected --compare-to` are available in the development checkout.
+See the [changelog](../CHANGELOG.md) for what ships in each version.
 
 New to WhyKit? Start with the first three rows: the vault and its checks,
 `whykit affected`, and `whykit connect`. The rest is optional and can wait.
@@ -17,7 +19,7 @@ New to WhyKit? Start with the first three rows: the vault and its checks,
 | Captures, claims, source observations, outcomes and knowledge v2 | Preview | These are explicitly created or requested records and views. Matching bytes do not authenticate a source, establish truth or prove currentness. Older clients cannot evaluate the new contracts; see [claims](claims.md), [outcomes](outcomes.md) and [knowledge v2](knowledge-v2.md). |
 | Private knowledge bundle and restore | Preview; supported POSIX hosts only | A bundle contains raw data, is not encrypted, excludes Git history and trusted baselines, and restore is not globally atomic. Unsupported hosts, including native Windows, refuse these operations. Keep a separately verified backup of the vault and its Git history. |
 | Compiled context, dependency graph and temporal graph | Preview | Scope, byte budgets, graph limits, declared validity and truncation matter. A digest or explanation is not source authenticity, permission to act or proof that every relevant dependency was declared. |
-| BM25 retrieval | Opt-in preview | Substring matching remains the default. The available synthetic examples do not establish better answers or real-world relevance. See [retrieval](retrieval.md). |
+| CLI BM25 retrieval | Opt-in preview | Substring matching remains the default. The available synthetic examples do not establish better answers or real-world relevance. See [retrieval](retrieval.md). |
 | Hybrid retrieval | Experimental and opt-in | Graph and ranking limits can truncate results; existing benchmarks do not establish a production performance or quality advantage. It does not change the default search. |
 | Offline evaluator, agent preflight, local workspace and saved GitHub import | Preview | The evaluator scores supplied responses; it does not establish model accuracy or source truth. Preflight checks declared inputs and does not authorize execution or find omitted decisions. Workspace status is not a cross-vault transaction. Import consumes saved, untrusted payloads; it does not fetch or authenticate provider state. |
 
