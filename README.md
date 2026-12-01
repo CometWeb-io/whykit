@@ -29,6 +29,11 @@ something that was deliberate.
 
 </div>
 
+Source version **0.6.0** improves how WhyKit finds decisions affected by a Git
+change, including when a file moves or a line is removed. See the
+[changelog](CHANGELOG.md) for details and the [PyPI page](https://pypi.org/project/whykit/)
+for the latest published package.
+
 ## What it does
 
 Before a change lands, find the decisions it touches and any sources that

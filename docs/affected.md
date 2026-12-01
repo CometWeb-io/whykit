@@ -204,9 +204,9 @@ PyPI 0.5.1 compares the working tree directly to `--base REF`. On that
 release, pass the output of `git merge-base origin/main HEAD` as the base
 for a pull request checkout with diverging histories.
 
-In the development version, `--base REF` compares the working tree with the merge base of `REF` and
-`HEAD`. On a feature branch, commits added only to the base branch drop out
-of the report. On a pull request merge checkout, the base commit is already
+Starting in 0.6.0, `--base REF` compares the working tree with the merge base
+of `REF` and `HEAD`. On a feature branch, commits added only to the base
+branch drop out of the report. On a pull request merge checkout, the base commit is already
 an ancestor. Both `--base` and `--compare-to` include staged, unstaged and
 untracked files. The JSON report records the requested ref in `source.base`
 and, for `--base`, the shared commit in `source.merge_base`. Fetch both

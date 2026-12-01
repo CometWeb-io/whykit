@@ -176,10 +176,10 @@ hosts that only read text keep working.
 
 ### Input schemas
 
-The PyPI 0.5.1 server uses substring matching for `query`. The `ranking`
-argument, the response field `query.ranking` and the optional `query.hint`
-below describe the development version on `main`. Check the connected server's
-`tools/list` response before supplying a ranking argument.
+The `ranking` argument, the response field `query.ranking` and the optional
+`query.hint` were added in 0.6.0. Substring matching remains the default. Check
+the connected server's `tools/list` response before supplying `ranking` to an
+older server.
 
 Defaults apply when an argument is omitted. "Clamped" means a larger value is
 accepted and reduced to the cap; "minimum" values below the bound are rejected.

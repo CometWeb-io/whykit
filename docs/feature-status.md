@@ -1,10 +1,10 @@
 # What to expect from WhyKit
 
-For users of the published [WhyKit 0.5.1](https://pypi.org/project/whykit/0.5.1/),
-use `whykit trace --decision D-001`. Run `whykit --version` to identify your
-client. Positional `trace D-001`, the MCP `query`
-ranking parameter and its suggestions, `init --profile gtm` and
-`affected --compare-to` are available in the development checkout.
+Run `whykit --version` to identify your client. Starting in 0.6.0, you can
+pass the decision ID positionally with `whykit trace D-001`, select MCP
+`query` ranking, use `whykit init --profile gtm`, and compare trees directly
+with `whykit affected --compare-to origin/main`. On 0.5.1, use
+`whykit trace --decision D-001`.
 See the [changelog](../CHANGELOG.md) for what ships in each version.
 
 New to WhyKit? Start with the first three rows: the vault and its checks,
