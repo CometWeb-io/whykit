@@ -48,9 +48,9 @@ mcp = ["mcp>=2.2,<2.4", "opentelemetry-api>=1.45.1", "PyJWT>=2.15.0"]
 # with --no-dev, so none of this reaches the runtime dependency graph.
 [dependency-groups]
 dev = [
-  "mypy==2.4.1",
-  "ruff==0.17.6",
-  "zizmor==1.32.0",
+  "mypy==2.5.0",
+  "ruff==0.17.8",
+  "zizmor==1.33.1",
 ]
 # Release-artifact tooling: distribution metadata check (`twine check`) and the
 # CycloneDX SBOM generator (`cyclonedx-py`). Kept out of `dev` so a normal
